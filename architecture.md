@@ -1,0 +1,128 @@
+# MarketPulse: Architecture
+
+Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-25`).
+
+## 1. High-Level Architecture
+Three-layer MERN application:
+
+```
+Frontend (React + Vite + Tailwind + Recharts)
+  pages, components, forms, dashboard, navigation
+        ↕  Axios (HTTP + JWT) & Socket.IO client
+Backend (Node.js + Express + Socket.IO)
+  REST APIs, JWT auth, RBAC, services, scheduled job
+        ↕  Mongoose ODM
+Database (MongoDB)
+  users, teams, companies, contacts, leads, notes,
+  activities, campaigns, campaignAccounts, tasks, notifications
+```
+
+### Communication
+- **Frontend to backend:** Shared Axios client (`frontend/src/api/axiosClient.js`) attaching `Authorization: Bearer <token>` and normalizing API errors.
+- **Demo website to backend:** Unauthenticated CORS-enabled `fetch` tracker (`demo-site/src/tracker/tracker.js`) calling `/api/activities/track` and `/api/activities/identify`.
+- **Real-time notifications:** Socket.IO (`backend/config/socket.js`) authenticates JWT in `handshake.auth.token`, verifies active status, joins room `user:<userId>`, and pushes `notification:new` events persisted in MongoDB.
+
+### External integrations
+None required. Demo company identification matches work email addresses against seeded CRM `Contact` records (`POST /api/activities/identify`).
+
+## 2. Folder Structure
+- `backend/`: `config/` (`db.js`, `rules.js`, `socket.js`, `cors.js`), `models/`, `controllers/`, `routes/`, `middleware/`, `services/`, `jobs/`, `seed/`, `utils/`, `tests/`, `app.js`, `server.js`.
+- `frontend/`: `src/api/`, `src/components/`, `src/context/`, `src/hooks/`, `src/layouts/`, `src/pages/`, `src/utils/`, `public/_redirects`.
+- `demo-site/`: `src/components/`, `src/pages/`, `src/tracker/`, `public/_redirects`.
+- `docs/`: [api-contract.md](docs/api-contract.md) and [MarketPulse.postman_collection.json](docs/MarketPulse.postman_collection.json).
+
+Backend request flow: `route -> middleware (JWT auth, role guard, error handler) -> controller -> service -> model`.
+
+## 3. Data Model
+Eleven Mongoose models in `backend/models/`: `User`, `Team`, `Company`, `Contact`, `Lead`, `Note`, `Activity`, `Campaign`, `CampaignAccount`, `Task`, and `Notification`. Indexes across every model are defined in schema definitions and synchronized by `backend/seed/seed.js` (`syncIndexes()`).
+
+## 4. Security Design
+- `bcryptjs` password hashing (`passwordHash` omitted from queries/serializers).
+- JWT bearer authentication on all private routes (`middleware/auth.middleware.js`).
+- Role-based authorization (`Admin`, `Sales Manager`, `Sales Representative`, `Marketing Manager`) with team-scoped Lead/Task/Note isolation in `backend/services/` (`team.service.js`, `lead.service.js`, `task.service.js`, `note.service.js`).
+- Helmet security headers and multi-origin CORS parsing (`backend/config/cors.js`) for comma-separated `CLIENT_URL` and `DEMO_SITE_URL`.
+- Environment variables via `.env` (never committed; documented in `.env.example` per app).
+
+## 5. Architectural Decisions
+Date: 2026-12-05 (Finalized: 2026-12-07). Status: Implemented & Accepted.
+
+### AD-1: Intent scoring runs on the backend only
+Buying intent scoring lives solely in `backend/services/scoring.service.js`. Client apps display backend-returned scores.
+
+### AD-2: Layered backend (`routes -> middleware -> controllers -> services -> models`)
+Routes declare endpoints and auth middleware only; controllers map HTTP inputs/outputs; business rules live exclusively inside `backend/services/`.
+
+### AD-3: Score normalization
+Activity weights sum into `scoreBreakdown.rawTotal`, capped at `rules.maxIntentScore` (`100`).
+
+### AD-4: Repeated-visit bonus & session page-view deduplication
+Page visits (`homepage_visit`, `product_visit`, `pricing_visit`) award points at most once per `(sessionId, type)` (`SESSION_TIMEOUT_MINUTES`, default `30`), while `repeatVisitBonus` (`+10`) awards once per company when `3+` distinct `sessionId` visits occur within `VISIT_WINDOW_DAYS` (`7`).
+
+### AD-5: Duplicate activity prevention
+`Activity.activityId` carries a unique MongoDB index; duplicate submissions return `200 OK` `{ deduplicated: true }` without adding score.
+
+### AD-6: Lead stages
+Supported stages: `New`, `Contacted`, `Qualified`, `Proposal`, `Negotiation`, `Converted`, `Lost`. Non-terminal stages may move forward or backward; terminal stages (`Converted`, `Lost`) can only be reopened by `Admin`.
+
+### AD-7: No Multer file uploads
+Brochure download is tracked as an activity telemetry event (`brochure_download`) rather than uploaded file storage.
+
+### AD-8: Teams model added
+`Team` links a `Sales Manager` to `Sales Representative` members (`User.team`), enabling manager pipeline visibility and team-bounded Lead/Task assignments.
+
+### AD-9: Demo website is a separate app
+`demo-site/` runs independently (port `5174` locally; Cloudflare Pages in production) with zero CRM login state.
+
+### AD-10: Registration needs Admin approval
+Self-registered accounts start with `status: "pending"` and `role: null`. Admins approve and assign roles via `PATCH /api/users/:id/approve`. Initial staff and pending evaluator accounts are seeded by `backend/seed/seed.js`.
+
+### AD-11: Notes model
+`Note` attaches to `company`, `lead`, and/or `contact` with `type` (`note`, `call`, `email`, `meeting`). Notes attached to a Lead auto-link its Company and verify lead visibility scope.
+
+### AD-12: Lead value and revenue pipeline
+Leads default `estimatedValue` from `rules.defaultPriceListINR` (`Small: 50000`, `Medium: 150000`, `Large: 400000`) unless overridden (`valueManuallyAdjusted: true`). Open pipeline sums non-terminal leads.
+
+### AD-13: Campaign target
+Campaigns track `contact_form` enquiries matching `campaignTag` against `goalEnquiries`, firing `campaign_target_reached` once to `campaign.createdBy`.
+
+### AD-14: Company size
+`Small` (`1–49`), `Medium` (`50–249`), `Large` (`250+`) computed server-side from `employeeCount` via `backend/config/rules.js`.
+
+### AD-15: Currency
+Monetary figures are stored as plain numbers and formatted in INR (`₹`) via `frontend/src/utils/formatCurrency.js`.
+
+### AD-16: Archive instead of delete
+Companies and campaigns soft-archive (`archived: true`), preserving leads, contacts, and activity history while excluding archived records from standard list queries.
+
+### AD-17: Sessions and visitor identification
+Work email lookup (`POST /api/activities/identify` or `track` with `email`) attributes prior anonymous activities sharing `sessionId` or `anonymousVisitorId` to the active `Contact` and `Company`.
+
+### AD-18: Scores never decrease; high-intent notification
+`calculateCompanyScore` uses `Math.max(company.intentScore || 0, cappedTotal)` serialized per company (`runSerializedForCompany`) and fires `high_intent` atomically once when crossing `>= 70`.
+
+### AD-19: Notifications
+All 5 triggers (`high_intent`, `lead_assigned`, `lead_status_changed`, `campaign_target_reached`, `task_due_soon`) persist to MongoDB and dispatch over Socket.IO. `taskDueSoon.job.js` runs on server startup (Render cold-start catch-up) and periodically every `TASK_CHECK_INTERVAL_MINUTES`.
+
+### AD-20: Configurable time rules & idempotent seeding
+All thresholds live in `backend/config/rules.js` and environment variables. `backend/seed/seed.js` (`npm run seed`, optional `--reset`) deterministically upserts all collections including 10-day backdated activities.
+
+### AD-21: Frontend libraries & code style
+Tailwind CSS, Lucide icons, and Recharts (`OverviewCharts.jsx`), formatted with Prettier and checked by ESLint.
+
+### AD-22: Hosting
+MongoDB Atlas (database), Render Web Service (backend + Socket.IO; `/api/health` readiness endpoint, comma-separated CORS origins), and Cloudflare Pages (CRM + demo-site with `public/_redirects` SPA fallback).
+
+### AD-23: Frontend HTTP client
+Single `axiosClient.js` instance handling JWT header injection and centralized error message normalization.
+
+### AD-24 & AD-25: API contract & module delivery
+Every route, envelope, and permission matches [docs/api-contract.md](docs/api-contract.md) and [docs/MarketPulse.postman_collection.json](docs/MarketPulse.postman_collection.json).
+
+## 6. Resolved Design Items
+All open items from initial planning are resolved:
+1. **API Contract & Postman Collection:** Finalized in [docs/api-contract.md](docs/api-contract.md) and [docs/MarketPulse.postman_collection.json](docs/MarketPulse.postman_collection.json).
+2. **Application Workflow & UI Components:** Implemented across `frontend/src/pages/` and `demo-site/src/pages/` with React Router + SPA fallback (`_redirects`).
+3. **Frontend Architecture:** Organized into `api/`, `components/`, `context/`, `hooks/`, `layouts/`, `pages/`, and `utils/`.
+4. **Socket.IO Notification Design:** JWT handshake auth + `user:<userId>` room + `notification:new` push + MongoDB inbox (`GET /api/notifications`).
+5. **Lead Stage Rules:** Non-terminal stages allow forward/backward moves; `Converted` and `Lost` require `Admin` to reopen.
+6. **Database Models:** All 11 Mongoose schemas (`User`..`Notification`) implemented, indexed, and verified by `seed.js` (`syncIndexes()`) and Jest suites.

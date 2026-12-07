@@ -1,0 +1,517 @@
+{
+  "info": {
+    "name": "MarketPulse B2B Intelligence API",
+    "_postman_id": "a7f2c4e1-9012-4b88-8c11-223344556677",
+    "description": "Complete REST API collection matching docs/api-contract.md for MarketPulse.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:5000/api" },
+    { "key": "token", "value": "" },
+    { "key": "userId", "value": "" },
+    { "key": "teamId", "value": "" },
+    { "key": "companyId", "value": "" },
+    { "key": "contactId", "value": "" },
+    { "key": "leadId", "value": "" },
+    { "key": "noteId", "value": "" },
+    { "key": "campaignId", "value": "" },
+    { "key": "taskId", "value": "" },
+    { "key": "notificationId", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health Check",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "GET",
+            "url": "{{baseUrl}}/health"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Auth & Users",
+      "item": [
+        {
+          "name": "Register Pending User",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Asha Rao\",\n  \"email\": \"asha.new@acme.in\",\n  \"password\": \"Password123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/register"
+          }
+        },
+        {
+          "name": "Login",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "const json = pm.response.json();",
+                  "if (json?.data?.token) { pm.collectionVariables.set('token', json.data.token); }"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"admin@marketpulse.in\",\n  \"password\": \"DemoPass123!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/login"
+          }
+        },
+        {
+          "name": "Logout",
+          "request": { "method": "POST", "url": "{{baseUrl}}/auth/logout" }
+        },
+        {
+          "name": "Get Current User",
+          "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" }
+        },
+        {
+          "name": "Update Profile Name",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"name\": \"System Admin\"\n}" },
+            "url": "{{baseUrl}}/auth/me"
+          }
+        },
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"currentPassword\": \"DemoPass123!\",\n  \"newPassword\": \"NewPass456!\"\n}"
+            },
+            "url": "{{baseUrl}}/auth/change-password"
+          }
+        },
+        {
+          "name": "List Users (Admin)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/users?status=pending&page=1&limit=20"
+          }
+        },
+        {
+          "name": "Approve / Update User Role (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"role\": \"Sales Representative\",\n  \"status\": \"active\"\n}"
+            },
+            "url": "{{baseUrl}}/users/{{userId}}/approve"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Teams",
+      "item": [
+        {
+          "name": "List Teams",
+          "request": { "method": "GET", "url": "{{baseUrl}}/teams" }
+        },
+        {
+          "name": "Create Team (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Enterprise West\",\n  \"managerId\": \"{{userId}}\",\n  \"memberIds\": []\n}"
+            },
+            "url": "{{baseUrl}}/teams"
+          }
+        },
+        {
+          "name": "Update Team (Admin)",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Enterprise & Growth Sales\"\n}"
+            },
+            "url": "{{baseUrl}}/teams/{{teamId}}"
+          }
+        },
+        {
+          "name": "Delete Team (Admin)",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/teams/{{teamId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Companies",
+      "item": [
+        {
+          "name": "List Companies",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/companies?page=1&limit=20&sortBy=intentScore&order=desc"
+          }
+        },
+        {
+          "name": "Create Company",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Acme Tech India\",\n  \"industry\": \"SaaS\",\n  \"website\": \"https://acmetech.in\",\n  \"city\": \"Bengaluru\",\n  \"country\": \"India\",\n  \"employeeCount\": 120\n}"
+            },
+            "url": "{{baseUrl}}/companies"
+          }
+        },
+        {
+          "name": "Get Company Detail",
+          "request": { "method": "GET", "url": "{{baseUrl}}/companies/{{companyId}}" }
+        },
+        {
+          "name": "Update Company",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"employeeCount\": 260\n}" },
+            "url": "{{baseUrl}}/companies/{{companyId}}"
+          }
+        },
+        {
+          "name": "Archive Company",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/companies/{{companyId}}" }
+        },
+        {
+          "name": "Recalculate Intent Score",
+          "request": {
+            "method": "POST",
+            "url": "{{baseUrl}}/companies/{{companyId}}/recalculate-score"
+          }
+        },
+        {
+          "name": "Get Company Activity Timeline",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/companies/{{companyId}}/activities?page=1&limit=20"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Contacts",
+      "item": [
+        {
+          "name": "List Contacts",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/contacts?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Create Contact",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company\": \"{{companyId}}\",\n  \"name\": \"Priya Nair\",\n  \"email\": \"priya@acmetech.in\",\n  \"phone\": \"+91-9876543210\",\n  \"jobTitle\": \"VP Operations\"\n}"
+            },
+            "url": "{{baseUrl}}/contacts"
+          }
+        },
+        {
+          "name": "Update Contact",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"jobTitle\": \"COO\"\n}" },
+            "url": "{{baseUrl}}/contacts/{{contactId}}"
+          }
+        },
+        {
+          "name": "Delete Contact",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/contacts/{{contactId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Leads & Notes",
+      "item": [
+        {
+          "name": "List Leads",
+          "request": { "method": "GET", "url": "{{baseUrl}}/leads?page=1&limit=20" }
+        },
+        {
+          "name": "Create Lead",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"company\": \"{{companyId}}\",\n  \"contact\": \"{{contactId}}\",\n  \"title\": \"ERP Rollout FY26\",\n  \"stage\": \"New\",\n  \"source\": \"Website\"\n}"
+            },
+            "url": "{{baseUrl}}/leads"
+          }
+        },
+        {
+          "name": "Get Lead Detail",
+          "request": { "method": "GET", "url": "{{baseUrl}}/leads/{{leadId}}" }
+        },
+        {
+          "name": "Update Lead",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"stage\": \"Qualified\"\n}" },
+            "url": "{{baseUrl}}/leads/{{leadId}}"
+          }
+        },
+        {
+          "name": "Delete Lead",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/leads/{{leadId}}" }
+        },
+        {
+          "name": "List Notes",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notes?companyId={{companyId}}&page=1&limit=20"
+          }
+        },
+        {
+          "name": "Create Note",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lead\": \"{{leadId}}\",\n  \"type\": \"call\",\n  \"text\": \"Discussed annual GST module licensing.\"\n}"
+            },
+            "url": "{{baseUrl}}/notes"
+          }
+        },
+        {
+          "name": "Delete Note",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/notes/{{noteId}}" }
+        }
+      ]
+    },
+    {
+      "name": "Activities & Tracking",
+      "item": [
+        {
+          "name": "Track Activity (Public)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"activityId\": \"postman-evt-001\",\n  \"type\": \"pricing_visit\",\n  \"sessionId\": \"sess-postman-1\",\n  \"anonymousVisitorId\": \"anon-postman-1\",\n  \"email\": \"rajesh@apexmfg.in\",\n  \"campaignTag\": \"q4-enterprise-erp\",\n  \"pageUrl\": \"/pricing\"\n}"
+            },
+            "url": "{{baseUrl}}/activities/track"
+          }
+        },
+        {
+          "name": "Identify Visitor (Public)",
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"rajesh@apexmfg.in\",\n  \"sessionId\": \"sess-postman-1\",\n  \"anonymousVisitorId\": \"anon-postman-1\"\n}"
+            },
+            "url": "{{baseUrl}}/activities/identify"
+          }
+        },
+        {
+          "name": "List Global Activities",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/activities?page=1&limit=20&identifiedOnly=true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campaigns",
+      "item": [
+        {
+          "name": "List Campaigns",
+          "request": { "method": "GET", "url": "{{baseUrl}}/campaigns?page=1&limit=20" }
+        },
+        {
+          "name": "Create Campaign",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Q1 Manufacturing Push\",\n  \"campaignTag\": \"q1-mfg-push\",\n  \"goalEnquiries\": 10,\n  \"targetCompanySize\": \"Large\",\n  \"startDate\": \"2026-12-01\",\n  \"endDate\": \"2027-01-31\",\n  \"status\": \"active\"\n}"
+            },
+            "url": "{{baseUrl}}/campaigns"
+          }
+        },
+        {
+          "name": "Get Campaign Detail",
+          "request": { "method": "GET", "url": "{{baseUrl}}/campaigns/{{campaignId}}" }
+        },
+        {
+          "name": "Update Campaign",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"goalEnquiries\": 12\n}" },
+            "url": "{{baseUrl}}/campaigns/{{campaignId}}"
+          }
+        },
+        {
+          "name": "Archive Campaign",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/campaigns/{{campaignId}}" }
+        },
+        {
+          "name": "Add Target Accounts",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"addAllMatchingSize\": true\n}"
+            },
+            "url": "{{baseUrl}}/campaigns/{{campaignId}}/accounts"
+          }
+        },
+        {
+          "name": "Remove Target Account",
+          "request": {
+            "method": "DELETE",
+            "url": "{{baseUrl}}/campaigns/{{campaignId}}/accounts/{{companyId}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Tasks & Notifications",
+      "item": [
+        {
+          "name": "List Tasks",
+          "request": { "method": "GET", "url": "{{baseUrl}}/tasks?page=1&limit=20" }
+        },
+        {
+          "name": "Create Task",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Follow up pricing proposal\",\n  \"assignedTo\": \"{{userId}}\",\n  \"company\": \"{{companyId}}\",\n  \"dueDate\": \"2026-12-09T10:00:00.000Z\"\n}"
+            },
+            "url": "{{baseUrl}}/tasks"
+          }
+        },
+        {
+          "name": "Update Task",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"completed\"\n}" },
+            "url": "{{baseUrl}}/tasks/{{taskId}}"
+          }
+        },
+        {
+          "name": "Delete Task",
+          "request": { "method": "DELETE", "url": "{{baseUrl}}/tasks/{{taskId}}" }
+        },
+        {
+          "name": "List Notifications",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/notifications?page=1&limit=20"
+          }
+        },
+        {
+          "name": "Mark Notification Read",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/notifications/{{notificationId}}/read"
+          }
+        },
+        {
+          "name": "Mark All Notifications Read",
+          "request": {
+            "method": "PATCH",
+            "url": "{{baseUrl}}/notifications/read-all"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Analytics",
+      "item": [
+        {
+          "name": "High-Intent Accounts KPI (70+)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/companies?minIntentScore=70&sortBy=intentScore&order=desc&limit=10"
+          }
+        },
+        {
+          "name": "Pipeline Value & Stage Distribution",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/leads?limit=100&sortBy=createdAt&order=desc"
+          }
+        },
+        {
+          "name": "Overdue Follow-ups Queue",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/tasks?overdue=true&limit=20"
+          }
+        },
+        {
+          "name": "Active Campaign Conversion Progress",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/campaigns?status=active&limit=20"
+          }
+        },
+        {
+          "name": "Recent Identified Buying Signals",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/activities?identifiedOnly=true&limit=20"
+          }
+        }
+      ]
+    }
+  ]
+}

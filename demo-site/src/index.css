@@ -1,0 +1,83 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --nova-focus: #0f5c5c;
+    --nova-petrol: #0f5c5c;
+    --nova-petrol-hover: #0c4a4a;
+    --nova-porcelain: #faf9f6;
+    --nova-ink: #12181a;
+  }
+
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-padding-top: 4.75rem;
+  }
+
+  body {
+    background-color: var(--nova-porcelain);
+    color: var(--nova-ink);
+    font-family: 'Public Sans', ui-sans-serif, system-ui, sans-serif;
+    caret-color: var(--nova-focus);
+  }
+
+  body ::selection {
+    background-color: #d5ece9;
+    color: #0a3335;
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--nova-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .nova-input {
+    @apply block w-full rounded-lg border border-stone-300 bg-white px-3.5 py-2.5 text-base sm:text-sm placeholder:text-stone-400 transition-[border-color,box-shadow] duration-150 focus-visible:outline-none;
+    color: var(--nova-ink);
+  }
+
+  .nova-input:focus {
+    border-color: var(--nova-petrol);
+    box-shadow: 0 0 0 2px rgb(15 92 92 / 0.2);
+  }
+
+  .nova-btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out active:enabled:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    background-color: var(--nova-petrol);
+  }
+
+  @media (hover: hover) {
+    .nova-btn-primary:hover:not(:disabled) {
+      background-color: var(--nova-petrol-hover);
+    }
+  }
+
+  .nova-btn-secondary {
+    @apply inline-flex items-center justify-center gap-2 rounded-lg border border-stone-300 bg-white px-5 py-2.5 text-sm font-medium text-stone-800 transition-[background-color,border-color,transform] duration-150 ease-out hover:bg-stone-50 hover:border-stone-400 active:enabled:scale-[0.98];
+  }
+}

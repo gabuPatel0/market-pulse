@@ -1,0 +1,122 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --mp-focus: #1d4ed8;
+    --mp-brand: #1d4ed8;
+    --mp-brand-hover: #1e40af;
+    --mp-brand-tint: #dbeafe;
+    --mp-brand-ink: #1e3a8a;
+    --mp-border: #e2e6ed;
+    --mp-rail: #f1f4f8;
+    --mp-surface: #ffffff;
+    --mp-canvas: #f8f9fb;
+  }
+
+  html {
+    color-scheme: light;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-padding-top: 4.5rem;
+  }
+
+  body {
+    background-color: var(--mp-canvas);
+    color: #0f172a;
+    font-family:
+      'Public Sans',
+      ui-sans-serif,
+      system-ui,
+      -apple-system,
+      sans-serif;
+    caret-color: var(--mp-focus);
+  }
+
+  body ::selection {
+    background-color: var(--mp-brand-tint);
+    color: var(--mp-brand-ink);
+  }
+
+  a,
+  button,
+  input,
+  select,
+  textarea,
+  [tabindex] {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--mp-focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .mp-panel {
+    border-radius: 10px;
+    border: 1px solid var(--mp-border);
+    background-color: var(--mp-surface);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+  }
+
+  .mp-input {
+    @apply block w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 transition-[border-color,box-shadow] duration-150 focus-visible:outline-none disabled:bg-slate-50 disabled:text-slate-500;
+  }
+
+  .mp-input:focus {
+    border-color: var(--mp-brand);
+    box-shadow: 0 0 0 2px rgb(29 78 216 / 0.2);
+  }
+
+  .mp-select {
+    @apply block rounded-lg border border-slate-300 bg-white px-3 py-2 text-base sm:text-sm text-slate-800 transition-[border-color,box-shadow] duration-150 focus-visible:outline-none disabled:bg-slate-50 disabled:text-slate-500;
+  }
+
+  .mp-select:focus {
+    border-color: var(--mp-brand);
+    box-shadow: 0 0 0 2px rgb(29 78 216 / 0.2);
+  }
+
+  .mp-btn-primary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-transparent px-3.5 py-2 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out active:enabled:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+    background-color: var(--mp-brand);
+  }
+
+  @media (hover: hover) {
+    .mp-btn-primary:hover:not(:disabled) {
+      background-color: var(--mp-brand-hover);
+    }
+  }
+
+  .mp-btn-secondary {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 transition-[background-color,border-color,transform] duration-150 ease-out hover:bg-slate-50 hover:border-slate-400 active:enabled:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .mp-btn-danger {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-medium text-rose-700 transition-[background-color,border-color,transform] duration-150 ease-out hover:bg-rose-50 hover:border-rose-400 active:enabled:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .mp-btn-danger-solid {
+    @apply inline-flex items-center justify-center gap-1.5 rounded-lg border border-transparent bg-rose-700 px-3.5 py-2 text-sm font-medium text-white transition-[background-color,transform] duration-150 ease-out hover:bg-rose-800 active:enabled:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-55;
+  }
+
+  .mp-th {
+    @apply sticky top-0 z-10 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-slate-500;
+    border-bottom: 1px solid var(--mp-border);
+    background-color: rgb(241 244 248 / 0.95);
+  }
+}

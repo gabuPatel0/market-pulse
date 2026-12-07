@@ -1,0 +1,257 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Contact as ContactIcon, Pencil, Plus, Search, Trash2 } from 'lucide-react';
+import axiosClient from '../api/axiosClient';
+import { useAuth } from '../hooks/useAuth';
+import { ContactFormModal } from '../components/ContactFormModal';
+import { ConfirmDialog } from '../components/ui/Modal';
+import { NoticeBanner } from '../components/ui/NoticeBanner';
+import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
+
+export function ContactsPage() {
+  const { user } = useAuth();
+  const canDelete = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
+
+  const [contacts, setContacts] = useState([]);
+  const [companies, setCompanies] = useState([]);
+  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, pages: 1 });
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [notice, setNotice] = useState(null);
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingContact, setEditingContact] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const fetchContacts = useCallback(
+    async (page = 1) => {
+      setLoading(true);
+      try {
+        const params = { page, limit: 15 };
+        if (search.trim()) params.search = search.trim();
+        const res = await axiosClient.get('/contacts', { params });
+        setContacts(res.data.contacts || []);
+        setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
+      } catch (err) {
+        setNotice({ type: 'error', text: err.message || 'Unable to load contacts' });
+      } finally {
+        setLoading(false);
+      }
+    },
+    [search]
+  );
+
+  const fetchCompaniesList = useCallback(async () => {
+    try {
+      const res = await axiosClient.get('/companies', {
+        params: { limit: 100, sortBy: 'name', order: 'asc' },
+      });
+      setCompanies(res.data.companies || []);
+    } catch {
+      // Non-blocking fallback.
+    }
+  }, []);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      fetchContacts(1);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [fetchContacts]);
+
+  useEffect(() => {
+    fetchCompaniesList();
+  }, [fetchCompaniesList]);
+
+  const handleDelete = async () => {
+    if (!deleteTarget) return;
+    setNotice(null);
+    setDeleting(true);
+    try {
+      await axiosClient.delete(`/contacts/${deleteTarget.id}`);
+      setNotice({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
+      setDeleteTarget(null);
+      fetchContacts(pagination.page);
+    } catch (err) {
+      setNotice({ type: 'error', text: err.message || 'Unable to delete contact' });
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-xl font-semibold tracking-[-0.015em] text-slate-900">Contacts</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            Decision makers and work emails linked to active customer companies.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingContact(null);
+            setModalOpen(true);
+          }}
+          className="mp-btn-primary self-start sm:self-auto"
+        >
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          <span>Add contact</span>
+        </button>
+      </div>
+
+      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+
+      <div className="mp-panel overflow-hidden">
+        <div className="flex items-center justify-between border-b border-slate-200 p-4 gap-3">
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              aria-label="Search contacts"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, email, or job title…"
+              className="mp-input pl-9 py-1.5"
+            />
+          </div>
+          <span className="hidden sm:inline text-xs font-medium text-slate-500 tabular-nums">
+            {pagination.total} total
+          </span>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr>
+                <th className="mp-th">Name</th>
+                <th className="mp-th">Company</th>
+                <th className="mp-th">Job title</th>
+                <th className="mp-th">Email</th>
+                <th className="mp-th">Phone</th>
+                <th className="mp-th text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {loading ? (
+                <TableSkeleton columns={['w-36', 'w-32', 'w-28', 'w-40', 'w-24', 'w-32']} />
+              ) : contacts.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-12 text-center">
+                    <ContactIcon className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
+                    <p className="mt-2 text-sm font-medium text-slate-900">
+                      {search.trim()
+                        ? `No contacts matching "${search.trim()}"`
+                        : 'No contacts yet'}
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {search.trim()
+                        ? 'Clear your search query or add a new contact.'
+                        : 'Add a decision maker under an active company to match website visitors.'}
+                    </p>
+                    {search.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearch('')}
+                        className="mp-btn-secondary mt-3 text-xs px-3 py-1.5"
+                      >
+                        Clear search
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              ) : (
+                contacts.map((ct) => {
+                  const companyObj = typeof ct.company === 'object' ? ct.company : null;
+                  return (
+                    <tr key={ct.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="px-4 py-3 font-medium text-slate-900">{ct.name}</td>
+                      <td className="px-4 py-3">
+                        {companyObj ? (
+                          <Link
+                            to={`/companies/${companyObj.id}`}
+                            className="font-medium text-blue-700 hover:underline"
+                          >
+                            {companyObj.name}
+                          </Link>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-slate-600">{ct.jobTitle || '—'}</td>
+                      <td className="px-4 py-3 text-slate-700">{ct.email}</td>
+                      <td className="px-4 py-3 text-slate-600 tabular-nums">{ct.phone || '—'}</td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingContact(ct);
+                              setModalOpen(true);
+                            }}
+                            aria-label={`Edit ${ct.name}`}
+                            className="mp-btn-secondary px-2.5 py-1.5 text-xs"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Edit</span>
+                          </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTarget(ct)}
+                              aria-label={`Delete ${ct.name}`}
+                              className="mp-btn-danger"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Delete</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        <PaginationBar
+          pagination={pagination}
+          itemLabel="contacts"
+          loading={loading}
+          onPageChange={(nextPage) => fetchContacts(nextPage)}
+        />
+      </div>
+
+      <ContactFormModal
+        isOpen={modalOpen}
+        initialContact={editingContact}
+        companies={companies}
+        onClose={() => setModalOpen(false)}
+        onSaved={(saved, isEdit) => {
+          setNotice({
+            type: 'success',
+            text: isEdit ? `Updated ${saved.name}.` : `Added ${saved.name}.`,
+          });
+          fetchContacts(pagination.page);
+        }}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(deleteTarget)}
+        title={deleteTarget ? `Delete ${deleteTarget.name}?` : 'Delete contact?'}
+        description="Deleting this contact removes them from the CRM directory permanently."
+        confirmLabel="Delete contact"
+        busy={deleting}
+        onConfirm={handleDelete}
+        onClose={() => setDeleteTarget(null)}
+      />
+    </div>
+  );
+}
