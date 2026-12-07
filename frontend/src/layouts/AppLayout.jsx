@@ -81,7 +81,7 @@ export function AppLayout() {
   );
 
   return (
-    <div className="h-screen overflow-hidden bg-[#f8f9fb] text-slate-900 flex">
+    <div className="fixed inset-0 overflow-hidden bg-[#f8f9fb] text-slate-900 flex">
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-3 focus:z-[60] focus:rounded-lg focus:bg-blue-700 focus:px-3.5 focus:py-2 focus:text-xs focus:font-medium focus:text-white"
@@ -89,7 +89,7 @@ export function AppLayout() {
         Skip to content
       </a>
 
-      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col h-full border-r border-slate-200 bg-[#f1f4f8]">
+      <aside className="hidden lg:flex lg:w-60 lg:shrink-0 lg:flex-col h-full min-h-0 border-r border-slate-200 bg-[#f1f4f8]">
         <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-slate-200 px-4">
           <Link
             to="/"
@@ -144,7 +144,7 @@ export function AppLayout() {
         </div>
       )}
 
-      <div className="flex flex-1 flex-col min-w-0 h-full overflow-hidden">
+      <div className="flex flex-1 flex-col min-w-0 h-full min-h-0 overflow-hidden">
         <header className="shrink-0 z-20 flex h-14 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -186,7 +186,7 @@ export function AppLayout() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 focus:outline-none"
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 focus:outline-none"
         >
           <div className="mx-auto max-w-6xl">
             <Outlet />
