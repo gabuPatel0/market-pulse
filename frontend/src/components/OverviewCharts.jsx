@@ -1,13 +1,3 @@
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { LEAD_STAGES } from '../utils/leadMeta';
 import { formatCurrency } from '../utils/formatCurrency';
 
@@ -27,32 +17,6 @@ const TIER_COLORS = {
   High: '#059669',
 };
 
-function StageTooltip({ active, payload }) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0].payload;
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
-      <p className="font-semibold text-slate-900">{row.stage}</p>
-      <p className="mt-0.5 tabular-nums text-slate-600">
-        {row.count} {row.count === 1 ? 'deal' : 'deals'} · {formatCurrency(row.value)}
-      </p>
-    </div>
-  );
-}
-
-function IntentTooltip({ active, payload }) {
-  if (!active || !payload?.length) return null;
-  const row = payload[0].payload;
-  return (
-    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
-      <p className="font-semibold text-slate-900">{row.label}</p>
-      <p className="mt-0.5 tabular-nums text-slate-600">
-        {row.count} {row.count === 1 ? 'account' : 'accounts'}
-      </p>
-    </div>
-  );
-}
-
 export function OverviewCharts({ leads = [], companies = [], loading = false }) {
   const stageData = LEAD_STAGES.map((stage) => {
     const matching = leads.filter((l) => l.stage === stage);
@@ -66,29 +30,31 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
   const tierData = [
     {
       tier: 'High',
-      label: 'High (70–100)',
+      range: '70–100',
       count: companies.filter((c) => Number(c.intentScore) >= 70).length,
     },
     {
       tier: 'Medium',
-      label: 'Medium (40–69)',
+      range: '40–69',
       count: companies.filter((c) => Number(c.intentScore) >= 40 && Number(c.intentScore) < 70)
         .length,
     },
     {
       tier: 'Low',
-      label: 'Low (0–39)',
+      range: '0–39',
       count: companies.filter((c) => Number(c.intentScore) < 40).length,
     },
   ];
 
+  const maxStageCount = Math.max(1, ...stageData.map((r) => r.count));
+
   return (
     <section className="grid grid-cols-1 gap-6 lg:grid-cols-2" aria-label="Analytics charts">
-      <div className="mp-panel p-5">
+      <div className="mp-panel p-5 mp-pipeline-funnel">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Pipeline stage distribution</h2>
-            <p className="text-xs text-slate-500">Live deal count and INR value across 7 stages</p>
+            <p className="text-xs text-slate-500">Horizontal funnel by stage and INR value</p>
           </div>
           <span className="text-xs font-medium tabular-nums text-slate-500">
             {leads.length} total
@@ -98,39 +64,47 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
         {loading ? (
           <div className="mt-4 h-60 rounded-lg bg-slate-100 animate-pulse" aria-hidden="true" />
         ) : (
-          <div className="mt-4 h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={stageData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="stage"
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<StageTooltip />} cursor={{ fill: '#f8fafc' }} />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={36}>
-                  {stageData.map((entry) => (
-                    <Cell key={entry.stage} fill={STAGE_BAR_COLORS[entry.stage] || '#1d4ed8'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          <div className="mp-pipeline-list">
+            {stageData.map((row) => {
+              const widthPct =
+                row.count > 0 ? Math.max(10, Math.round((row.count / maxStageCount) * 100)) : 0;
+              const color = STAGE_BAR_COLORS[row.stage] || '#1d4ed8';
+              return (
+                <div
+                  key={row.stage}
+                  className={`mp-pipeline-row ${row.stage === 'Lost' ? 'mp-pipeline-lost' : ''}`}
+                >
+                  <span className="mp-pipeline-stage">
+                    <span
+                      className="mp-pipeline-dot"
+                      style={{ backgroundColor: color }}
+                      aria-hidden="true"
+                    />
+                    <span>{row.stage}</span>
+                  </span>
+                  <div className="mp-pipeline-track">
+                    <div
+                      className="mp-pipeline-fill"
+                      style={{
+                        backgroundColor: color,
+                        width: `${widthPct}%`,
+                      }}
+                    />
+                    <span className="mp-pipeline-count">{row.count}</span>
+                  </div>
+                  <span className="mp-pipeline-val">{formatCurrency(row.value)}</span>
+                </div>
+              );
+            })}
           </div>
         )}
       </div>
 
-      <div className="mp-panel p-5">
+      <div className="mp-panel p-5 mp-intent-card">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-slate-900">Buying intent distribution</h2>
-            <p className="text-xs text-slate-500">Active accounts grouped by 0–100 intent tier</p>
+            <p className="text-xs text-slate-500">Accounts plotted along the 0–100 intent scale</p>
           </div>
           <span className="text-xs font-medium tabular-nums text-slate-500">
             {companies.length} accounts
@@ -140,30 +114,74 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
         {loading ? (
           <div className="mt-4 h-60 rounded-lg bg-slate-100 animate-pulse" aria-hidden="true" />
         ) : (
-          <div className="mt-4 h-60 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={tierData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={{ stroke: '#cbd5e1' }}
-                  tickLine={false}
-                />
-                <YAxis
-                  allowDecimals={false}
-                  tick={{ fontSize: 11, fill: '#475569' }}
-                  axisLine={false}
-                  tickLine={false}
-                />
-                <Tooltip content={<IntentTooltip />} cursor={{ fill: '#f8fafc' }} />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]} maxBarSize={52}>
-                  {tierData.map((entry) => (
-                    <Cell key={entry.tier} fill={TIER_COLORS[entry.tier] || '#64748b'} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+          <div>
+            <div className="mp-intent-spectrum">
+              <div className="mp-intent-axis-labels">
+                <span>Low</span>
+                <span>Medium</span>
+                <span>High</span>
+              </div>
+              <div className="mp-intent-track">
+                <div className="mp-intent-zone" />
+                <div className="mp-intent-zone" />
+                <div className="mp-intent-zone" />
+                {companies.map((c, idx) => {
+                  const score = Math.max(0, Math.min(100, Number(c.intentScore) || 0));
+                  const color =
+                    score >= 70
+                      ? TIER_COLORS.High
+                      : score >= 40
+                        ? TIER_COLORS.Medium
+                        : TIER_COLORS.Low;
+                  const clampedLeft = Math.max(2, Math.min(98, score));
+                  return (
+                    <span
+                      key={c._id || `${c.name}-${idx}`}
+                      tabIndex={0}
+                      className="mp-intent-pin"
+                      data-flip={score >= 60 ? 'left' : 'right'}
+                      aria-label={`${c.name || 'Account'}: ${score}`}
+                      style={{ left: `${clampedLeft}%`, color }}
+                    >
+                      <span className="mp-intent-circle" style={{ backgroundColor: color }} />
+                      <span className="mp-intent-stem" style={{ backgroundColor: color }} />
+                      <span className="mp-intent-flag">
+                        {c.name || 'Account'} · <span className="font-mono">{score}</span>
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+              <div className="mp-intent-scale">
+                <span>0</span>
+                <span>40</span>
+                <span>70</span>
+                <span>100</span>
+              </div>
+            </div>
+
+            <div className="mp-intent-tiers">
+              {tierData.map((row, idx) => (
+                <div
+                  key={row.tier}
+                  className="mp-intent-tier mp-intent-tier-animated"
+                  style={{ '--tier-i': idx }}
+                >
+                  <div className="mp-intent-tier-inner">
+                    <div className="mp-intent-tier-head">
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: TIER_COLORS[row.tier] || '#64748b' }}
+                        aria-hidden="true"
+                      />
+                      <span>{row.tier}</span>
+                    </div>
+                    <div className="mp-intent-tier-val">{row.count}</div>
+                    <div className="mp-intent-tier-range">{row.range}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
       </div>

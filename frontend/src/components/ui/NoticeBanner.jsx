@@ -1,50 +1,125 @@
-import { AlertCircle, CheckCircle2, Clock, X } from 'lucide-react';
+import { useEffect, useId, useRef, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertCircle, CheckCircle2, Clock } from 'lucide-react';
 
 const TONE_MAP = {
   success: {
-    box: 'border-emerald-200 bg-emerald-50 text-emerald-950',
     icon: CheckCircle2,
     iconColor: 'text-emerald-700',
     role: 'status',
   },
   error: {
-    box: 'border-rose-200 bg-rose-50 text-rose-950',
     icon: AlertCircle,
     iconColor: 'text-rose-700',
     role: 'alert',
   },
   warning: {
-    box: 'border-amber-200 bg-amber-50 text-amber-950',
     icon: Clock,
     iconColor: 'text-amber-700',
     role: 'status',
   },
 };
 
-export function NoticeBanner({ notice, onDismiss, className = '' }) {
-  if (!notice?.text) return null;
-  const meta = TONE_MAP[notice.type] || TONE_MAP.error;
-  const Icon = meta.icon;
+const AUTO_DISMISS_MS = 4000;
+const EXIT_ANIMATION_MS = 180;
 
-  return (
-    <div
-      role={meta.role}
-      className={`flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm ${meta.box} ${className}`}
-    >
-      <div className="flex items-start gap-2.5">
-        <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${meta.iconColor}`} aria-hidden="true" />
-        <span>{notice.text}</span>
-      </div>
-      {onDismiss && (
-        <button
-          type="button"
-          onClick={onDismiss}
-          aria-label="Dismiss notification"
-          className="rounded p-0.5 text-current/70 hover:bg-black/5 hover:text-current"
-        >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-      )}
+let nextToastId = 0;
+let toastQueue = [];
+let mountedHosts = [];
+let snapshot = { toasts: toastQueue, primaryHost: null };
+const listeners = new Set();
+
+function emitChange() {
+  snapshot = {
+    toasts: toastQueue,
+    primaryHost: mountedHosts[0] ?? null,
+  };
+  listeners.forEach((listener) => listener());
+}
+
+function subscribe(listener) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getSnapshot() {
+  return snapshot;
+}
+
+function registerHost(hostId) {
+  if (!mountedHosts.includes(hostId)) {
+    mountedHosts = [...mountedHosts, hostId];
+    emitChange();
+  }
+}
+
+function unregisterHost(hostId) {
+  if (mountedHosts.includes(hostId)) {
+    mountedHosts = mountedHosts.filter((id) => id !== hostId);
+    emitChange();
+  }
+}
+
+function pushToast({ type, text }, onQueueEmptyRef) {
+  const id = ++nextToastId;
+  toastQueue = [...toastQueue, { id, type: type || 'error', text, closing: false }];
+  emitChange();
+
+  setTimeout(() => {
+    toastQueue = toastQueue.map((item) => (item.id === id ? { ...item, closing: true } : item));
+    emitChange();
+  }, AUTO_DISMISS_MS - EXIT_ANIMATION_MS);
+
+  setTimeout(() => {
+    toastQueue = toastQueue.filter((item) => item.id !== id);
+    emitChange();
+    if (toastQueue.length === 0) {
+      onQueueEmptyRef.current?.();
+    }
+  }, AUTO_DISMISS_MS);
+}
+
+export function NoticeBanner({ notice, onDismiss }) {
+  const hostId = useId();
+  const { toasts, primaryHost } = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const lastSeenNoticeRef = useRef(null);
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useEffect(() => {
+    registerHost(hostId);
+    return () => unregisterHost(hostId);
+  }, [hostId]);
+
+  useEffect(() => {
+    if (!notice?.text || notice === lastSeenNoticeRef.current) return;
+    lastSeenNoticeRef.current = notice;
+    pushToast(notice, onDismissRef);
+  }, [notice]);
+
+  if (primaryHost !== hostId || toasts.length === 0) return null;
+
+  const stack = (
+    <div className="mp-toast-stack" aria-live="polite">
+      {toasts.map((item) => {
+        const meta = TONE_MAP[item.type] || TONE_MAP.error;
+        const Icon = meta.icon;
+        return (
+          <div
+            key={item.id}
+            role={meta.role}
+            data-tone={item.type}
+            data-closing={item.closing ? 'true' : undefined}
+            className="mp-toast"
+          >
+            <Icon className={`h-3.5 w-3.5 shrink-0 ${meta.iconColor}`} aria-hidden="true" />
+            <span className="mp-toast-text">{item.text}</span>
+            <span className="mp-toast-progress" aria-hidden="true" />
+          </div>
+        );
+      })}
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(stack, document.body) : stack;
 }

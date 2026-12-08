@@ -84,7 +84,7 @@ export function OverviewPage() {
   }, []);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 mp-overview-animated">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-[-0.015em] text-slate-900">
@@ -112,70 +112,78 @@ export function OverviewPage() {
       </div>
 
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="mp-panel p-4">
-          <p className="text-xs font-medium text-slate-500">Open pipeline value</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
-            {loading ? '—' : formatCurrency(openPipelineValue)}
-          </p>
-          <Link
-            to="/leads"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-          >
-            <span>Open leads pipeline</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
+        <div className="mp-panel p-4 mp-kpi-card">
+          <div className="mp-kpi-inner">
+            <p className="text-xs font-medium text-slate-500">Open pipeline value</p>
+            <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
+              {loading ? '—' : formatCurrency(openPipelineValue)}
+            </p>
+            <Link
+              to="/leads"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline mp-kpi-link"
+            >
+              <span>Open leads pipeline</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="mp-panel p-4">
-          <p className="text-xs font-medium text-slate-500">High-intent accounts (70+)</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
-            {loading ? '—' : highIntentTotal}
-          </p>
-          <Link
-            to="/companies"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-          >
-            <span>Inspect scored accounts</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
+        <div className="mp-panel p-4 mp-kpi-card">
+          <div className="mp-kpi-inner">
+            <p className="text-xs font-medium text-slate-500">High-intent accounts (70+)</p>
+            <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
+              {loading ? '—' : highIntentTotal}
+            </p>
+            <Link
+              to="/companies"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline mp-kpi-link"
+            >
+              <span>Inspect scored accounts</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="mp-panel p-4">
-          <p className="text-xs font-medium text-slate-500">Overdue follow-ups</p>
-          <p
-            className={`mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums ${
-              overdueTotal > 0 ? 'text-rose-700' : 'text-slate-900'
-            }`}
-          >
-            {loading ? '—' : overdueTotal}
-          </p>
-          <Link
-            to="/tasks"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-          >
-            <span>Review task queue</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
+        <div className="mp-panel p-4 mp-kpi-card">
+          <div className="mp-kpi-inner">
+            <p className="text-xs font-medium text-slate-500">Overdue follow-ups</p>
+            <p
+              className={`mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums ${
+                overdueTotal > 0 ? 'text-rose-700' : 'text-slate-900'
+              }`}
+            >
+              {loading ? '—' : overdueTotal}
+            </p>
+            <Link
+              to="/tasks"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline mp-kpi-link"
+            >
+              <span>Review task queue</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
 
-        <div className="mp-panel p-4">
-          <p className="text-xs font-medium text-slate-500">Active campaigns</p>
-          <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
-            {loading ? '—' : activeCampaignsTotal}
-          </p>
-          <Link
-            to="/campaigns"
-            className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
-          >
-            <span>View campaign links</span>
-            <ArrowRight className="h-3 w-3" aria-hidden="true" />
-          </Link>
+        <div className="mp-panel p-4 mp-kpi-card">
+          <div className="mp-kpi-inner">
+            <p className="text-xs font-medium text-slate-500">Active campaigns</p>
+            <p className="mt-1.5 text-2xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
+              {loading ? '—' : activeCampaignsTotal}
+            </p>
+            <Link
+              to="/campaigns"
+              className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline mp-kpi-link"
+            >
+              <span>View campaign links</span>
+              <ArrowRight className="h-3 w-3" aria-hidden="true" />
+            </Link>
+          </div>
         </div>
       </section>
 
       <OverviewCharts leads={allLeads} companies={allCompanies} loading={loading} />
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 mp-overview-panels">
         <section className="mp-panel overflow-hidden">
           <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
             <h2 className="text-sm font-semibold text-slate-900">High-intent buying accounts</h2>

@@ -31,6 +31,12 @@ const NAV_ITEMS = [
   { to: '/profile', label: 'Profile', icon: UserCog },
 ];
 
+const NAV_GROUPS = [
+  { label: 'Pipeline', paths: ['/', '/companies', '/contacts', '/leads'] },
+  { label: 'Execution', paths: ['/tasks', '/campaigns', '/activities'] },
+  { label: 'Workspace', paths: ['/teams', '/admin/users', '/profile'] },
+];
+
 export function AppLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -39,6 +45,11 @@ export function AppLayout() {
   const visibleNav = NAV_ITEMS.filter(
     (item) => !item.roles || (user?.role && item.roles.includes(user.role))
   );
+
+  const groupedNav = NAV_GROUPS.map((group) => ({
+    ...group,
+    items: visibleNav.filter((item) => group.paths.includes(item.to)),
+  })).filter((group) => group.items.length > 0);
 
   useEffect(() => {
     if (!mobileOpen) return undefined;
@@ -55,28 +66,27 @@ export function AppLayout() {
   };
 
   const navContent = (
-    <nav className="flex-1 space-y-0.5 px-2.5 py-3 overflow-y-auto" aria-label="Main navigation">
-      {visibleNav.map((item) => {
-        const Icon = item.icon;
-        return (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            onClick={() => setMobileOpen(false)}
-            className={({ isActive }) =>
-              `flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors duration-150 ${
-                isActive
-                  ? 'bg-white text-blue-700 shadow-[0_1px_2px_rgba(15,23,42,0.06)] ring-1 ring-slate-200'
-                  : 'text-slate-600 hover:bg-white/80 hover:text-slate-900'
-              }`
-            }
-          >
-            <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span className="truncate">{item.label}</span>
-          </NavLink>
-        );
-      })}
+    <nav className="mp-sidebar-nav" aria-label="Main navigation">
+      {groupedNav.map((group) => (
+        <div key={group.label} className="mp-sidebar-group">
+          <div className="mp-sidebar-label">{group.label}</div>
+          {group.items.map((item) => {
+            const Icon = item.icon;
+            return (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={() => setMobileOpen(false)}
+                className="mp-sidebar-link"
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="truncate">{item.label}</span>
+              </NavLink>
+            );
+          })}
+        </div>
+      ))}
     </nav>
   );
 

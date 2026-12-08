@@ -124,27 +124,33 @@ export function NotesTimeline({ targetType, targetId, initialNotes = null }) {
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="border-b border-slate-200 p-6 space-y-3">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Entry channel">
-          {NOTE_TYPES.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={type === item.value}
-                onClick={() => setType(item.value)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                  type === item.value
-                    ? 'border-blue-600 bg-blue-50 text-blue-800'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+      <form onSubmit={handleSubmit} className="mp-notes-tray">
+        <div className="mp-notes-tray-top">
+          <div className="mp-notes-seg" role="group" aria-label="Entry channel">
+            {NOTE_TYPES.map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.value}
+                  type="button"
+                  aria-pressed={type === item.value}
+                  onClick={() => setType(item.value)}
+                  className="mp-notes-seg-btn"
+                >
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="submit"
+            disabled={submitting || !text.trim()}
+            className="mp-btn-primary text-xs px-3.5 py-1.5"
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{submitting ? 'Logging…' : 'Log entry'}</span>
+          </button>
         </div>
 
         <NoticeBanner
@@ -165,17 +171,6 @@ export function NotesTimeline({ targetType, targetId, initialNotes = null }) {
             placeholder={`Record a ${type} summary and agreed next step…`}
             className="mp-input"
           />
-        </div>
-
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={submitting || !text.trim()}
-            className="mp-btn-primary text-xs px-3.5 py-1.5"
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{submitting ? 'Logging…' : 'Log entry'}</span>
-          </button>
         </div>
       </form>
 

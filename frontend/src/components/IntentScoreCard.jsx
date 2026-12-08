@@ -12,12 +12,6 @@ const BREAKDOWN_ROWS = [
   { key: 'contact_form', label: 'Contact form' },
 ];
 
-const BAR_COLOR = {
-  High: 'bg-emerald-600',
-  Medium: 'bg-amber-500',
-  Low: 'bg-slate-400',
-};
-
 export function IntentScoreCard({
   company,
   openLeadsCount = 0,
@@ -35,6 +29,20 @@ export function IntentScoreCard({
   const bonusEarned = (breakdown.repeat_visit_bonus || 0) > 0;
   const rawTotal = breakdown.rawTotal ?? score;
 
+  const clamped = Math.min(100, Math.max(0, score));
+  const arcLen = Math.PI * 60;
+  const offset = arcLen - (clamped / 100) * arcLen;
+  const strokeColor =
+    tier.label === 'High' ? '#059669' : tier.label === 'Medium' ? '#d97706' : '#64748b';
+  const segments = [
+    { label: 'Homepage', val: breakdown.homepage_visit || 0, color: '#64748b' },
+    { label: 'Product', val: breakdown.product_visit || 0, color: '#0284c7' },
+    { label: 'Pricing', val: breakdown.pricing_visit || 0, color: '#2563eb' },
+    { label: 'Brochure', val: breakdown.brochure_download || 0, color: '#4f46e5' },
+    { label: 'Contact', val: breakdown.contact_form || 0, color: '#059669' },
+    { label: 'Repeat', val: breakdown.repeat_visit_bonus || 0, color: '#d97706' },
+  ];
+
   const handleRecalculate = async () => {
     setBusy(true);
     setError('');
@@ -51,7 +59,7 @@ export function IntentScoreCard({
   };
 
   return (
-    <section className="mp-panel p-6 space-y-4">
+    <section className="mp-panel p-6 mp-intent-gauge-card">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-900">Buying intent score</h2>
         {canRecalculate && (
@@ -67,17 +75,47 @@ export function IntentScoreCard({
         )}
       </div>
 
-      <div className="flex items-baseline gap-2">
-        <span className="text-3xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
-          {score}
-        </span>
-        <span className="text-sm tabular-nums text-slate-500">/ 100</span>
-        <span
-          className={`ml-auto inline-flex items-center gap-1 rounded-md border px-2.5 py-0.5 text-xs font-medium ${tier.classes}`}
-        >
-          {tier.label === 'High' && <Flame className="h-3 w-3" aria-hidden="true" />}
-          <span>{tier.label} intent</span>
-        </span>
+      <div className="mp-intent-gauge-wrap">
+        <svg viewBox="0 0 160 92" className="w-40 h-24" aria-hidden="true">
+          <path className="mp-intent-arc-bg" d="M 20 80 A 60 60 0 0 1 140 80" />
+          <path
+            className="mp-intent-arc-fill"
+            d="M 20 80 A 60 60 0 0 1 140 80"
+            stroke={strokeColor}
+            strokeDasharray={arcLen}
+            strokeDashoffset={offset}
+          />
+        </svg>
+        <div className="mp-intent-gauge-center">
+          <div className="flex items-baseline gap-1">
+            <span className="text-3xl font-bold tracking-[-0.02em] tabular-nums text-slate-900">
+              {score}
+            </span>
+            <span className="text-xs tabular-nums text-slate-500">/100</span>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${tier.classes}`}
+          >
+            {tier.label === 'High' && <Flame className="h-3 w-3" aria-hidden="true" />}
+            <span>{tier.label} intent</span>
+          </span>
+        </div>
+      </div>
+
+      <div className="mp-intent-stack" aria-hidden="true">
+        {segments.map((seg) =>
+          seg.val > 0 ? (
+            <div
+              key={seg.label}
+              title={`${seg.label}: +${seg.val}`}
+              style={{
+                flexGrow: seg.val,
+                flexBasis: 0,
+                backgroundColor: seg.color,
+              }}
+            />
+          ) : null
+        )}
       </div>
 
       {error && (
@@ -86,28 +124,14 @@ export function IntentScoreCard({
         </p>
       )}
 
-      <div
-        className="h-2 w-full overflow-hidden rounded-full bg-slate-100"
-        role="progressbar"
-        aria-label="Buying intent score"
-        aria-valuenow={score}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        <div
-          className={`h-full transition-[width] duration-200 ease-out ${BAR_COLOR[tier.label]}`}
-          style={{ width: `${Math.min(100, Math.max(0, score))}%` }}
-        />
-      </div>
-
-      <dl className="space-y-1.5 border-t border-slate-100 pt-3 text-xs">
+      <dl className="space-y-1.5 border-t border-slate-100 pt-3">
         {BREAKDOWN_ROWS.map((row) => (
-          <div key={row.key} className="flex items-center justify-between text-slate-600">
+          <div key={row.key} className="mp-intent-row">
             <dt>{row.label}</dt>
             <dd className="font-medium tabular-nums text-slate-900">+{breakdown[row.key] || 0}</dd>
           </div>
         ))}
-        <div className="flex items-center justify-between pt-1 text-slate-600">
+        <div className="mp-intent-row pt-0.5">
           <dt className="flex items-center gap-1.5">
             <span>Repeat-visit bonus</span>
             {bonusEarned && (

@@ -10,5 +10,10 @@ coverage/
 .agent/
 .agents/
 .impeccable/
+.impeccable-live/
+.impeccable-live.json
+.codex/
+frontend/.gitignore
+demo-site/.gitignore
 npm
 skills-lock.json
