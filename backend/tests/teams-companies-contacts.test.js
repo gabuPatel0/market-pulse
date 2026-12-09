@@ -266,6 +266,46 @@ jest.mock('../models/Company', () => {
     async countDocuments(filter = {}) {
       return mockCompanies.filter((c) => mockMatches(c, filter)).length;
     },
+    async aggregate(pipeline = []) {
+      let items = [...mockCompanies];
+      const evalExpr = (item, expr) => {
+        if (typeof expr === 'string' && expr.startsWith('$')) {
+          return item[expr.slice(1)];
+        }
+        if (expr && typeof expr === 'object' && Array.isArray(expr.$ifNull)) {
+          const val = evalExpr(item, expr.$ifNull[0]);
+          return val === undefined || val === null ? expr.$ifNull[1] : val;
+        }
+        return expr;
+      };
+      for (const stage of pipeline) {
+        if (stage.$match) {
+          items = items.filter((item) => mockMatches(item, stage.$match));
+        } else if (stage.$sort) {
+          items = mockApplySort(items, stage.$sort);
+        } else if (stage.$group) {
+          const groups = new Map();
+          for (const item of items) {
+            const key = evalExpr(item, stage.$group._id);
+            if (!groups.has(key)) {
+              const init = { _id: key };
+              for (const [field, op] of Object.entries(stage.$group)) {
+                if (field === '_id') continue;
+                init[field] = op.$first ? evalExpr(item, op.$first) : 0;
+              }
+              groups.set(key, init);
+            }
+            const acc = groups.get(key);
+            for (const [field, op] of Object.entries(stage.$group)) {
+              if (field === '_id') continue;
+              if (op.$sum === 1) acc[field] += 1;
+            }
+          }
+          items = Array.from(groups.values());
+        }
+      }
+      return items;
+    },
   };
 });
 
@@ -431,6 +471,18 @@ describe('Step 3: Teams, Companies & Contacts API', () => {
     expect(listRes.status).toBe(200);
     expect(listRes.body.data.teams).toHaveLength(1);
 
+    const altManagerAuth = seedUser('Sales Manager', 'Alt Manager', 'altmgr@mp.in');
+    const failedUpdateRes = await request(app)
+      .patch(`/api/teams/${teamId}`)
+      .set('Authorization', `Bearer ${adminAuth.token}`)
+      .send({
+        managerId: altManagerAuth.user._id,
+        memberIds: [marketingAuth.user._id],
+      });
+    expect(failedUpdateRes.status).toBe(400);
+    expect(String(mockUsers.find((u) => u._id === managerAuth.user._id).team)).toBe(teamId);
+    expect(mockUsers.find((u) => u._id === altManagerAuth.user._id).team).toBeNull();
+
     const updateRes = await request(app)
       .patch(`/api/teams/${teamId}`)
       .set('Authorization', `Bearer ${adminAuth.token}`)
@@ -525,6 +577,22 @@ describe('Step 3: Teams, Companies & Contacts API', () => {
       'Gamma Corp',
     ]);
     expect(sortRes.body.data.pagination.total).toBe(3);
+    expect(sortRes.body.data.intentSummary).toEqual({
+      total: 3,
+      tiers: { High: 1, Medium: 1, Low: 1 },
+      scoreBuckets: [
+        { score: 20, count: 1, sampleName: 'Alpha Systems' },
+        { score: 60, count: 1, sampleName: 'Gamma Corp' },
+        { score: 85, count: 1, sampleName: 'Beta Logistics' },
+      ],
+    });
+
+    const highIntentRes = await request(app)
+      .get('/api/companies?minIntentScore=70&limit=5')
+      .set('Authorization', `Bearer ${repAuth.token}`);
+    expect(highIntentRes.status).toBe(200);
+    expect(highIntentRes.body.data.companies.map((c) => c.name)).toEqual(['Beta Logistics']);
+    expect(highIntentRes.body.data.intentSummary.total).toBe(3);
 
     const filterRes = await request(app)
       .get('/api/companies?size=Small&search=Alpha')
@@ -548,6 +616,7 @@ describe('Step 3: Teams, Companies & Contacts API', () => {
       .get('/api/companies')
       .set('Authorization', `Bearer ${repAuth.token}`);
     expect(afterArchiveList.body.data.companies.some((c) => c.id === c2._id)).toBe(false);
+    expect(afterArchiveList.body.data.intentSummary.total).toBe(2);
   });
 
   it('creates, validates, lists, updates, and deletes contacts cleanly', async () => {
@@ -688,6 +757,7 @@ describe('Step 3: Teams, Companies & Contacts API', () => {
       .set('Authorization', `Bearer ${adminAuth.token}`)
       .send({ role: 'Marketing Manager', status: 'active' });
     expect(demoteRep.status).toBe(200);
+    expect(demoteRep.body.data.user.team).toBeNull();
     expect(mockUsers.find((u) => u._id === repAuth.user._id).team).toBeNull();
   });
 });

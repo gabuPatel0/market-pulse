@@ -1,38 +1,19 @@
 const notificationService = require('../services/notification.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listNotifications = async (req, res, next) => {
-  try {
-    const data = await notificationService.listUserNotifications(req.user.id, req.query);
-    res.status(200).json({ success: true, data, message: 'Notifications retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listNotifications = asyncHandler(async (req, res) => {
+  const data = await notificationService.listUserNotifications(req.user.id, req.query);
+  respond(res, 200, data, 'Notifications retrieved');
+});
 
-const markAsRead = async (req, res, next) => {
-  try {
-    const notification = await notificationService.markAsRead(req.params.id, req.user.id);
-    res.status(200).json({
-      success: true,
-      data: { notification },
-      message: 'Notification marked as read',
-    });
-  } catch (err) {
-    next(err);
-  }
-};
+const markAsRead = asyncHandler(async (req, res) => {
+  const notification = await notificationService.markAsRead(req.params.id, req.user.id);
+  respond(res, 200, { notification }, 'Notification marked as read');
+});
 
-const markAllAsRead = async (req, res, next) => {
-  try {
-    const data = await notificationService.markAllAsRead(req.user.id);
-    res.status(200).json({
-      success: true,
-      data,
-      message: 'All notifications marked as read',
-    });
-  } catch (err) {
-    next(err);
-  }
-};
+const markAllAsRead = asyncHandler(async (req, res) => {
+  const data = await notificationService.markAllAsRead(req.user.id);
+  respond(res, 200, data, 'All notifications marked as read');
+});
 
 module.exports = { listNotifications, markAsRead, markAllAsRead };

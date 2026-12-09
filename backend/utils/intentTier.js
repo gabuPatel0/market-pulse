@@ -1,6 +1,8 @@
+const rules = require('../config/rules');
+
 const getIntentTier = (score = 0) => {
-  if (score >= 70) return 'High';
-  if (score >= 40) return 'Medium';
+  if (score >= rules.highIntentThreshold) return 'High';
+  if (score >= rules.mediumIntentThreshold) return 'Medium';
   return 'Low';
 };
 

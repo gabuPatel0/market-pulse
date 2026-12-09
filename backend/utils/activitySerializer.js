@@ -1,4 +1,4 @@
-const { formatRef } = require('./leadSerializer');
+const { formatRef } = require('./refSerializer');
 
 const sanitizeActivity = (activity) => ({
   id: String(activity._id),

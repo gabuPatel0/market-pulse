@@ -14,9 +14,13 @@ export function OverviewPage() {
   const [health, setHealth] = useState({ state: 'loading', db: '', message: '' });
   const [highIntentAccounts, setHighIntentAccounts] = useState([]);
   const [highIntentTotal, setHighIntentTotal] = useState(0);
-  const [allCompanies, setAllCompanies] = useState([]);
+  const [intentSummary, setIntentSummary] = useState({
+    total: 0,
+    tiers: { High: 0, Medium: 0, Low: 0 },
+    scoreBuckets: [],
+  });
   const [openPipelineValue, setOpenPipelineValue] = useState(0);
-  const [allLeads, setAllLeads] = useState([]);
+  const [stageSummary, setStageSummary] = useState([]);
   const [recentLeads, setRecentLeads] = useState([]);
   const [overdueTasks, setOverdueTasks] = useState([]);
   const [overdueTotal, setOverdueTotal] = useState(0);
@@ -30,13 +34,10 @@ export function OverviewPage() {
       axiosClient.get('/companies', {
         params: { minIntentScore: 70, limit: 5, sortBy: 'intentScore', order: 'desc' },
       }),
-      axiosClient.get('/leads', { params: { limit: 100, sortBy: 'createdAt', order: 'desc' } }),
+      axiosClient.get('/leads', { params: { limit: 5, sortBy: 'createdAt', order: 'desc' } }),
       axiosClient.get('/tasks', { params: { overdue: 'true', limit: 5 } }),
       axiosClient.get('/campaigns', { params: { status: 'active', limit: 3 } }),
-      axiosClient.get('/companies', {
-        params: { limit: 100, sortBy: 'intentScore', order: 'desc' },
-      }),
-    ]).then(([healthRes, coRes, leadsRes, tasksRes, campRes, allCoRes]) => {
+    ]).then(([healthRes, coRes, leadsRes, tasksRes, campRes]) => {
       if (!active) return;
 
       if (healthRes.status === 'fulfilled') {
@@ -56,12 +57,14 @@ export function OverviewPage() {
       if (coRes.status === 'fulfilled') {
         setHighIntentAccounts(coRes.value?.data?.companies || []);
         setHighIntentTotal(coRes.value?.data?.pagination?.total || 0);
+        if (coRes.value?.data?.intentSummary) {
+          setIntentSummary(coRes.value.data.intentSummary);
+        }
       }
       if (leadsRes.status === 'fulfilled') {
-        const fetchedLeads = leadsRes.value?.data?.leads || [];
         setOpenPipelineValue(leadsRes.value?.data?.openPipelineValue || 0);
-        setAllLeads(fetchedLeads);
-        setRecentLeads(fetchedLeads.slice(0, 5));
+        setStageSummary(leadsRes.value?.data?.stageSummary || []);
+        setRecentLeads(leadsRes.value?.data?.leads || []);
       }
       if (tasksRes.status === 'fulfilled') {
         setOverdueTasks(tasksRes.value?.data?.tasks || []);
@@ -70,9 +73,6 @@ export function OverviewPage() {
       if (campRes.status === 'fulfilled') {
         setActiveCampaigns(campRes.value?.data?.campaigns || []);
         setActiveCampaignsTotal(campRes.value?.data?.pagination?.total || 0);
-      }
-      if (allCoRes.status === 'fulfilled') {
-        setAllCompanies(allCoRes.value?.data?.companies || []);
       }
 
       setLoading(false);
@@ -181,7 +181,7 @@ export function OverviewPage() {
         </div>
       </section>
 
-      <OverviewCharts leads={allLeads} companies={allCompanies} loading={loading} />
+      <OverviewCharts stageSummary={stageSummary} intentSummary={intentSummary} loading={loading} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 mp-overview-panels">
         <section className="mp-panel overflow-hidden">

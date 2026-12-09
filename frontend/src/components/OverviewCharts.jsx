@@ -1,4 +1,5 @@
 import { LEAD_STAGES } from '../utils/leadMeta';
+import { getIntentTier, INTENT_TIERS } from '../utils/companyMeta';
 import { formatCurrency } from '../utils/formatCurrency';
 
 const STAGE_BAR_COLORS = {
@@ -11,40 +12,29 @@ const STAGE_BAR_COLORS = {
   Lost: '#e11d48',
 };
 
-const TIER_COLORS = {
-  Low: '#64748b',
-  Medium: '#d97706',
-  High: '#059669',
-};
+export function OverviewCharts({
+  stageSummary = [],
+  intentSummary = { total: 0, tiers: {}, scoreBuckets: [] },
+  loading = false,
+}) {
+  const stageMap = new Map(stageSummary.map((row) => [row.stage, row]));
+  const stageData = LEAD_STAGES.map((stage) => ({
+    stage,
+    count: Number(stageMap.get(stage)?.count) || 0,
+    value: Number(stageMap.get(stage)?.value) || 0,
+  }));
 
-export function OverviewCharts({ leads = [], companies = [], loading = false }) {
-  const stageData = LEAD_STAGES.map((stage) => {
-    const matching = leads.filter((l) => l.stage === stage);
-    return {
-      stage,
-      count: matching.length,
-      value: matching.reduce((sum, l) => sum + (Number(l.estimatedValue) || 0), 0),
-    };
-  });
+  const totalLeads = stageData.reduce((sum, r) => sum + r.count, 0);
+  const totalAccounts = Number(intentSummary?.total) || 0;
+  const scoreBuckets = intentSummary?.scoreBuckets || [];
+  const tierCounts = intentSummary?.tiers || {};
 
-  const tierData = [
-    {
-      tier: 'High',
-      range: '70–100',
-      count: companies.filter((c) => Number(c.intentScore) >= 70).length,
-    },
-    {
-      tier: 'Medium',
-      range: '40–69',
-      count: companies.filter((c) => Number(c.intentScore) >= 40 && Number(c.intentScore) < 70)
-        .length,
-    },
-    {
-      tier: 'Low',
-      range: '0–39',
-      count: companies.filter((c) => Number(c.intentScore) < 40).length,
-    },
-  ];
+  const tierData = ['High', 'Medium', 'Low'].map((tier) => ({
+    tier,
+    range: INTENT_TIERS[tier].range,
+    color: INTENT_TIERS[tier].color,
+    count: Number(tierCounts[tier]) || 0,
+  }));
 
   const maxStageCount = Math.max(1, ...stageData.map((r) => r.count));
 
@@ -57,7 +47,7 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
             <p className="text-xs text-slate-500">Horizontal funnel by stage and INR value</p>
           </div>
           <span className="text-xs font-medium tabular-nums text-slate-500">
-            {leads.length} total
+            {totalLeads} total
           </span>
         </div>
 
@@ -107,7 +97,7 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
             <p className="text-xs text-slate-500">Accounts plotted along the 0–100 intent scale</p>
           </div>
           <span className="text-xs font-medium tabular-nums text-slate-500">
-            {companies.length} accounts
+            {totalAccounts} accounts
           </span>
         </div>
 
@@ -125,38 +115,38 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
                 <div className="mp-intent-zone" />
                 <div className="mp-intent-zone" />
                 <div className="mp-intent-zone" />
-                {companies.map((c, idx) => {
-                  const score = Math.max(0, Math.min(100, Number(c.intentScore) || 0));
-                  const color =
-                    score >= 70
-                      ? TIER_COLORS.High
-                      : score >= 40
-                        ? TIER_COLORS.Medium
-                        : TIER_COLORS.Low;
+                {scoreBuckets.map((bucket) => {
+                  const score = Math.max(0, Math.min(100, Number(bucket.score) || 0));
+                  const count = Number(bucket.count) || 1;
+                  const { color } = getIntentTier(score);
                   const clampedLeft = Math.max(2, Math.min(98, score));
+                  const summaryLabel =
+                    count === 1
+                      ? bucket.sampleName || 'Account'
+                      : `${count} accounts (${bucket.sampleName || 'Account'})`;
                   return (
                     <span
-                      key={c._id || `${c.name}-${idx}`}
+                      key={score}
                       tabIndex={0}
                       className="mp-intent-pin"
                       data-flip={score >= 60 ? 'left' : 'right'}
-                      aria-label={`${c.name || 'Account'}: ${score}`}
+                      aria-label={`${summaryLabel}: ${score}`}
                       style={{ left: `${clampedLeft}%`, color }}
                     >
                       <span className="mp-intent-circle" style={{ backgroundColor: color }} />
                       <span className="mp-intent-stem" style={{ backgroundColor: color }} />
                       <span className="mp-intent-flag">
-                        {c.name || 'Account'} · <span className="font-mono">{score}</span>
+                        {summaryLabel} · <span className="font-mono">{score}</span>
                       </span>
                     </span>
                   );
                 })}
               </div>
               <div className="mp-intent-scale">
-                <span>0</span>
-                <span>40</span>
-                <span>70</span>
-                <span>100</span>
+                <span>{INTENT_TIERS.Low.min}</span>
+                <span>{INTENT_TIERS.Medium.min}</span>
+                <span>{INTENT_TIERS.High.min}</span>
+                <span>{INTENT_TIERS.High.max}</span>
               </div>
             </div>
 
@@ -171,7 +161,7 @@ export function OverviewCharts({ leads = [], companies = [], loading = false }) 
                     <div className="mp-intent-tier-head">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
-                        style={{ backgroundColor: TIER_COLORS[row.tier] || '#64748b' }}
+                        style={{ backgroundColor: row.color }}
                         aria-hidden="true"
                       />
                       <span>{row.tier}</span>

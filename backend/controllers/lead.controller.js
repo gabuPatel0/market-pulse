@@ -1,48 +1,29 @@
 const leadService = require('../services/lead.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listLeads = async (req, res, next) => {
-  try {
-    const data = await leadService.listLeads(req.user, req.query);
-    res.status(200).json({ success: true, data, message: 'Leads retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listLeads = asyncHandler(async (req, res) => {
+  const data = await leadService.listLeads(req.user, req.query);
+  respond(res, 200, data, 'Leads retrieved');
+});
 
-const createLead = async (req, res, next) => {
-  try {
-    const lead = await leadService.createLead(req.user, req.body);
-    res.status(201).json({ success: true, data: { lead }, message: 'Lead created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createLead = asyncHandler(async (req, res) => {
+  const lead = await leadService.createLead(req.user, req.body);
+  respond(res, 201, { lead }, 'Lead created');
+});
 
-const getLeadById = async (req, res, next) => {
-  try {
-    const data = await leadService.getLeadById(req.params.id, req.user);
-    res.status(200).json({ success: true, data, message: 'Lead retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const getLeadById = asyncHandler(async (req, res) => {
+  const data = await leadService.getLeadById(req.params.id, req.user);
+  respond(res, 200, data, 'Lead retrieved');
+});
 
-const updateLead = async (req, res, next) => {
-  try {
-    const lead = await leadService.updateLead(req.params.id, req.user, req.body);
-    res.status(200).json({ success: true, data: { lead }, message: 'Lead updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateLead = asyncHandler(async (req, res) => {
+  const lead = await leadService.updateLead(req.params.id, req.user, req.body);
+  respond(res, 200, { lead }, 'Lead updated');
+});
 
-const deleteLead = async (req, res, next) => {
-  try {
-    await leadService.deleteLead(req.params.id, req.user);
-    res.status(200).json({ success: true, data: null, message: 'Lead deleted' });
-  } catch (err) {
-    next(err);
-  }
-};
+const deleteLead = asyncHandler(async (req, res) => {
+  await leadService.deleteLead(req.params.id, req.user);
+  respond(res, 200, null, 'Lead deleted');
+});
 
 module.exports = { listLeads, createLead, getLeadById, updateLead, deleteLead };

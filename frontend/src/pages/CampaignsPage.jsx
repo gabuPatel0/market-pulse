@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Archive, Megaphone, Pencil, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { CampaignFormModal } from '../components/CampaignFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -12,6 +13,7 @@ import { SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 
 export function CampaignsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canManage = ['Admin', 'Marketing Manager'].includes(user?.role);
 
   const [campaigns, setCampaigns] = useState([]);
@@ -20,7 +22,7 @@ export function CampaignsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [sizeFilter, setSizeFilter] = useState('');
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState(null);
@@ -30,6 +32,7 @@ export function CampaignsPage() {
   const fetchCampaigns = useCallback(
     async (page = 1) => {
       setLoading(true);
+      setLoadError('');
       try {
         const params = { page, limit: 15 };
         if (search.trim()) params.search = search.trim();
@@ -40,7 +43,7 @@ export function CampaignsPage() {
         setCampaigns(res.data.campaigns || []);
         setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
       } catch (err) {
-        setNotice({ type: 'error', text: err.message || 'Unable to load campaigns' });
+        setLoadError(err.message || 'Unable to load campaigns');
       } finally {
         setLoading(false);
       }
@@ -57,15 +60,14 @@ export function CampaignsPage() {
 
   const handleArchive = async () => {
     if (!archiveTarget) return;
-    setNotice(null);
     setArchiving(true);
     try {
       await axiosClient.delete(`/campaigns/${archiveTarget.id}`);
-      setNotice({ type: 'success', text: `Archived "${archiveTarget.name}".` });
+      showToast({ type: 'success', text: `Archived "${archiveTarget.name}".` });
       setArchiveTarget(null);
       fetchCampaigns(pagination.page);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to archive campaign' });
+      showToast({ type: 'error', text: err.message || 'Unable to archive campaign' });
     } finally {
       setArchiving(false);
     }
@@ -96,7 +98,10 @@ export function CampaignsPage() {
         )}
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-center md:justify-between">
@@ -272,7 +277,7 @@ export function CampaignsPage() {
         initialCampaign={editingCampaign}
         onClose={() => setModalOpen(false)}
         onSaved={(saved, isEdit) => {
-          setNotice({
+          showToast({
             type: 'success',
             text: isEdit ? `Updated "${saved.name}".` : `Created "${saved.name}".`,
           });

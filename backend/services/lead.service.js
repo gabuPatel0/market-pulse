@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Lead = require('../models/Lead');
 const Note = require('../models/Note');
 const Company = require('../models/Company');
@@ -5,7 +6,7 @@ const Contact = require('../models/Contact');
 const User = require('../models/User');
 const Campaign = require('../models/Campaign');
 const teamService = require('./team.service');
-const notificationHook = require('./notificationHook.service');
+const notificationService = require('./notification.service');
 const rules = require('../config/rules');
 const AppError = require('../utils/AppError');
 const { sanitizeLead } = require('../utils/leadSerializer');
@@ -14,10 +15,23 @@ const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/
 
 const ALLOWED_SORT_FIELDS = ['createdAt', 'estimatedValue', 'updatedAt'];
 const SALES_ASSIGNEE_ROLES = ['Admin', 'Sales Manager', 'Sales Representative'];
+const OBJECT_ID_HEX_REGEX = /^[a-fA-F0-9]{24}$/;
 
-const notifyLeadAssigned = (lead, actor) => notificationHook.onLeadAssigned(lead, actor);
-const notifyLeadStageChanged = (lead, previousStage, actor) =>
-  notificationHook.onLeadStageChanged(lead, previousStage, actor);
+const toObjectIdIfHex = (val) =>
+  typeof val === 'string' && OBJECT_ID_HEX_REGEX.test(val) ? new mongoose.Types.ObjectId(val) : val;
+
+const castFilterForAggregate = (rawFilter = {}) => {
+  const casted = { ...rawFilter };
+  for (const field of ['company', 'assignedTo']) {
+    const val = casted[field];
+    if (typeof val === 'string') {
+      casted[field] = toObjectIdIfHex(val);
+    } else if (val && typeof val === 'object' && Array.isArray(val.$in)) {
+      casted[field] = { ...val, $in: val.$in.map(toObjectIdIfHex) };
+    }
+  }
+  return casted;
+};
 
 const getCallerId = (user) => String(user.id || user._id);
 
@@ -87,13 +101,10 @@ const listLeads = async (user, queryParams = {}) => {
   } = queryParams;
 
   const scopeFilter = await buildLeadScopeFilter(user);
-  const filter = { ...scopeFilter };
+  const boardFilter = { ...scopeFilter };
 
-  if (stage && Lead.STAGES.includes(stage)) {
-    filter.stage = stage;
-  }
   if (companyId) {
-    filter.company = companyId;
+    boardFilter.company = companyId;
   }
   if (
     assignedTo &&
@@ -101,16 +112,21 @@ const listLeads = async (user, queryParams = {}) => {
   ) {
     if (scopeFilter.assignedTo?.$in) {
       if (scopeFilter.assignedTo.$in.includes(String(assignedTo))) {
-        filter.assignedTo = assignedTo;
+        boardFilter.assignedTo = assignedTo;
       } else {
-        filter.assignedTo = { $in: [] };
+        boardFilter.assignedTo = { $in: [] };
       }
     } else {
-      filter.assignedTo = assignedTo;
+      boardFilter.assignedTo = assignedTo;
     }
   }
   if (typeof search === 'string' && search.trim()) {
-    filter.title = new RegExp(escapeRegex(search.trim()), 'i');
+    boardFilter.title = new RegExp(escapeRegex(search.trim()), 'i');
+  }
+
+  const filter = { ...boardFilter };
+  if (stage && Lead.STAGES.includes(stage)) {
+    filter.stage = stage;
   }
 
   const sortField = ALLOWED_SORT_FIELDS.includes(sortBy) ? sortBy : 'createdAt';
@@ -119,24 +135,51 @@ const listLeads = async (user, queryParams = {}) => {
 
   const openScopeFilter = { ...scopeFilter, stage: { $nin: Lead.TERMINAL_STAGES } };
 
-  const [leads, total, openLeads] = await Promise.all([
+  const [leads, total, stageAgg, openPipelineAgg] = await Promise.all([
     populateLeadQuery(Lead.find(filter))
       .sort({ [sortField]: sortDir })
       .skip(skip)
       .limit(limitNum)
       .lean(),
     Lead.countDocuments(filter),
-    Lead.find(openScopeFilter).select('estimatedValue').lean(),
+    Lead.aggregate([
+      { $match: castFilterForAggregate(boardFilter) },
+      {
+        $group: {
+          _id: '$stage',
+          count: { $sum: 1 },
+          value: { $sum: { $ifNull: ['$estimatedValue', 0] } },
+        },
+      },
+    ]),
+    Lead.aggregate([
+      { $match: castFilterForAggregate(openScopeFilter) },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: { $ifNull: ['$estimatedValue', 0] } },
+        },
+      },
+    ]),
   ]);
 
-  const openPipelineValue = openLeads.reduce(
-    (sum, item) => sum + (Number(item.estimatedValue) || 0),
-    0
+  const stageMap = new Map(
+    stageAgg.map((row) => [
+      row._id,
+      { count: Number(row.count) || 0, value: Number(row.value) || 0 },
+    ])
   );
+  const stageSummary = Lead.STAGES.map((stageName) => ({
+    stage: stageName,
+    count: stageMap.get(stageName)?.count || 0,
+    value: stageMap.get(stageName)?.value || 0,
+  }));
+  const openPipelineValue = Number(openPipelineAgg[0]?.total) || 0;
 
   return {
     leads: leads.map(sanitizeLead),
     openPipelineValue,
+    stageSummary,
     pagination: buildPaginationMeta(total, pageNum, limitNum),
   };
 };
@@ -224,7 +267,7 @@ const createLead = async (user, payload = {}) => {
     stageHistory: [{ stage: initialStage, changedBy: callerId, changedAt: new Date() }],
   });
 
-  await notifyLeadAssigned(lead, user);
+  await notificationService.onLeadAssigned(lead, user);
 
   const populated = await populateLeadQuery(Lead.findById(lead._id)).lean();
   return sanitizeLead(populated);
@@ -319,8 +362,8 @@ const updateLead = async (leadId, user, payload = {}) => {
 
   await lead.save();
 
-  if (reassigned) await notifyLeadAssigned(lead, user);
-  if (previousStage) await notifyLeadStageChanged(lead, previousStage, user);
+  if (reassigned) await notificationService.onLeadAssigned(lead, user);
+  if (previousStage) await notificationService.onLeadStageChanged(lead, previousStage, user);
 
   const populated = await populateLeadQuery(Lead.findById(lead._id)).lean();
   return sanitizeLead(populated);

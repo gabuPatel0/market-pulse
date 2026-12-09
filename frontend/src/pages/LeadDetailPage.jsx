@@ -3,11 +3,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { LeadFormModal } from '../components/LeadFormModal';
 import { NotesTimeline } from '../components/NotesTimeline';
 import { TasksSection } from '../components/TasksSection';
 import { ConfirmDialog } from '../components/ui/Modal';
-import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { formatCurrency } from '../utils/formatCurrency';
 import { LEAD_STAGES, STAGE_BADGE_CLASSES, TERMINAL_STAGES } from '../utils/leadMeta';
 
@@ -15,6 +15,7 @@ export function LeadDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canEdit = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
   const canDelete = ['Admin', 'Sales Manager'].includes(user?.role);
 
@@ -22,19 +23,20 @@ export function LeadDetailPage() {
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [updatingStage, setUpdatingStage] = useState(false);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const fetchLeadDetail = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await axiosClient.get(`/leads/${id}`);
       setLead(res.data.lead);
       setNotes(res.data.notes || []);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to load lead' });
+      setLoadError(err.message || 'Unable to load lead');
     } finally {
       setLoading(false);
     }
@@ -46,14 +48,13 @@ export function LeadDetailPage() {
 
   const handleStageChange = async (nextStage) => {
     if (!lead || nextStage === lead.stage) return;
-    setNotice(null);
     setUpdatingStage(true);
     try {
       const res = await axiosClient.patch(`/leads/${lead.id}`, { stage: nextStage });
       setLead(res.data.lead);
-      setNotice({ type: 'success', text: `Stage updated to ${nextStage}.` });
+      showToast({ type: 'success', text: `Stage updated to ${nextStage}.` });
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to update stage' });
+      showToast({ type: 'error', text: err.message || 'Unable to update stage' });
     } finally {
       setUpdatingStage(false);
     }
@@ -61,13 +62,13 @@ export function LeadDetailPage() {
 
   const handleDelete = async () => {
     if (!lead) return;
-    setNotice(null);
     setDeleting(true);
     try {
       await axiosClient.delete(`/leads/${lead.id}`);
+      showToast({ type: 'success', text: `Deleted "${lead.title}".` });
       navigate('/leads', { replace: true });
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to delete lead' });
+      showToast({ type: 'error', text: err.message || 'Unable to delete lead' });
       setConfirmDeleteOpen(false);
     } finally {
       setDeleting(false);
@@ -86,7 +87,7 @@ export function LeadDetailPage() {
   if (!lead) {
     return (
       <div className="mp-panel p-6 max-w-lg">
-        <p className="text-sm text-rose-700">{notice?.text || 'Lead not found.'}</p>
+        <p className="text-sm text-rose-700">{loadError || 'Lead not found.'}</p>
         <button type="button" onClick={() => navigate('/leads')} className="mp-btn-secondary mt-4">
           Back to leads
         </button>
@@ -126,8 +127,6 @@ export function LeadDetailPage() {
           )}
         </div>
       </div>
-
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <section className="mp-panel p-6 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -263,7 +262,7 @@ export function LeadDetailPage() {
         onClose={() => setEditOpen(false)}
         onSaved={(updated) => {
           setLead(updated);
-          setNotice({ type: 'success', text: `Updated "${updated.title}".` });
+          showToast({ type: 'success', text: `Updated "${updated.title}".` });
         }}
       />
 

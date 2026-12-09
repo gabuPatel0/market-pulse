@@ -1,67 +1,40 @@
 const campaignService = require('../services/campaign.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listCampaigns = async (req, res, next) => {
-  try {
-    const data = await campaignService.listCampaigns(req.query);
-    res.status(200).json({ success: true, data, message: 'Campaigns retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listCampaigns = asyncHandler(async (req, res) => {
+  const data = await campaignService.listCampaigns(req.query);
+  respond(res, 200, data, 'Campaigns retrieved');
+});
 
-const createCampaign = async (req, res, next) => {
-  try {
-    const campaign = await campaignService.createCampaign(req.user, req.body);
-    res.status(201).json({ success: true, data: { campaign }, message: 'Campaign created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createCampaign = asyncHandler(async (req, res) => {
+  const campaign = await campaignService.createCampaign(req.user, req.body);
+  respond(res, 201, { campaign }, 'Campaign created');
+});
 
-const getCampaignById = async (req, res, next) => {
-  try {
-    const data = await campaignService.getCampaignById(req.params.id);
-    res.status(200).json({ success: true, data, message: 'Campaign retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const getCampaignById = asyncHandler(async (req, res) => {
+  const data = await campaignService.getCampaignById(req.params.id);
+  respond(res, 200, data, 'Campaign retrieved');
+});
 
-const updateCampaign = async (req, res, next) => {
-  try {
-    const campaign = await campaignService.updateCampaign(req.params.id, req.body);
-    res.status(200).json({ success: true, data: { campaign }, message: 'Campaign updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateCampaign = asyncHandler(async (req, res) => {
+  const campaign = await campaignService.updateCampaign(req.params.id, req.body);
+  respond(res, 200, { campaign }, 'Campaign updated');
+});
 
-const archiveCampaign = async (req, res, next) => {
-  try {
-    const campaign = await campaignService.archiveCampaign(req.params.id);
-    res.status(200).json({ success: true, data: { campaign }, message: 'Campaign archived' });
-  } catch (err) {
-    next(err);
-  }
-};
+const archiveCampaign = asyncHandler(async (req, res) => {
+  const campaign = await campaignService.archiveCampaign(req.params.id);
+  respond(res, 200, { campaign }, 'Campaign archived');
+});
 
-const addCampaignAccounts = async (req, res, next) => {
-  try {
-    const data = await campaignService.addCampaignAccounts(req.params.id, req.body);
-    res.status(200).json({ success: true, data, message: 'Target accounts updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const addCampaignAccounts = asyncHandler(async (req, res) => {
+  const data = await campaignService.addCampaignAccounts(req.params.id, req.body);
+  respond(res, 200, data, 'Target accounts updated');
+});
 
-const removeCampaignAccount = async (req, res, next) => {
-  try {
-    await campaignService.removeCampaignAccount(req.params.id, req.params.companyId);
-    res.status(200).json({ success: true, data: null, message: 'Target company removed' });
-  } catch (err) {
-    next(err);
-  }
-};
+const removeCampaignAccount = asyncHandler(async (req, res) => {
+  await campaignService.removeCampaignAccount(req.params.id, req.params.companyId);
+  respond(res, 200, null, 'Target company removed');
+});
 
 module.exports = {
   listCampaigns,

@@ -1,14 +1,4 @@
-const formatRef = (ref, fields = ['name']) => {
-  if (!ref) return null;
-  if (typeof ref === 'object' && ref._id) {
-    const out = { id: String(ref._id) };
-    for (const field of fields) {
-      if (ref[field] !== undefined) out[field] = ref[field];
-    }
-    return out;
-  }
-  return String(ref);
-};
+const { formatRef } = require('./refSerializer');
 
 const sanitizeLead = (lead) => ({
   id: String(lead._id),
@@ -30,4 +20,4 @@ const sanitizeLead = (lead) => ({
   updatedAt: lead.updatedAt,
 });
 
-module.exports = { sanitizeLead, formatRef };
+module.exports = { sanitizeLead };

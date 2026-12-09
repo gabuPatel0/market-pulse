@@ -1,15 +1,10 @@
+const { formatRef } = require('./refSerializer');
+
 const sanitizeContact = (contact) => {
-  const companyRef = contact.company;
-  const company =
-    companyRef && typeof companyRef === 'object' && companyRef.name
-      ? {
-          id: String(companyRef._id),
-          name: companyRef.name,
-          archived: Boolean(companyRef.archived),
-        }
-      : companyRef
-        ? String(companyRef)
-        : null;
+  const company = formatRef(contact.company, ['name', 'archived']);
+  if (company && typeof company === 'object') {
+    company.archived = Boolean(company.archived);
+  }
 
   return {
     id: String(contact._id),

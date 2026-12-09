@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { CheckSquare, ListTodo, Pencil, Plus, Search, Square, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useAssignableUsers } from '../hooks/useAssignableUsers';
+import { useToast } from '../hooks/useToast';
 import { TaskFormModal } from '../components/TaskFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -30,16 +32,17 @@ const STATUS_LABEL = {
 
 export function TasksPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canFilterAssignee = ['Admin', 'Sales Manager', 'Marketing Manager'].includes(user?.role);
 
   const [tasks, setTasks] = useState([]);
-  const [assignees, setAssignees] = useState([]);
+  const assignees = useAssignableUsers();
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
   const [tab, setTab] = useState('all');
   const [assignedToFilter, setAssignedToFilter] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
@@ -49,6 +52,7 @@ export function TasksPage() {
   const fetchTasks = useCallback(
     async (page = 1) => {
       setLoading(true);
+      setLoadError('');
       try {
         const params = { page, limit: 20 };
         if (tab === 'overdue') {
@@ -63,7 +67,7 @@ export function TasksPage() {
         setTasks(res.data.tasks || []);
         setPagination(res.data.pagination || { total: 0, page: 1, limit: 20, pages: 1 });
       } catch (err) {
-        setNotice({ type: 'error', text: err.message || 'Unable to load tasks' });
+        setLoadError(err.message || 'Unable to load tasks');
       } finally {
         setLoading(false);
       }
@@ -78,44 +82,25 @@ export function TasksPage() {
     return () => clearTimeout(timer);
   }, [fetchTasks]);
 
-  useEffect(() => {
-    if (user?.role === 'Admin') {
-      axiosClient
-        .get('/users', { params: { status: 'active', limit: 100 } })
-        .then((res) => setAssignees(res.data.users || []))
-        .catch(() => {});
-    } else if (user?.role === 'Sales Manager') {
-      axiosClient
-        .get('/teams')
-        .then((res) => {
-          const team = (res.data.teams || []).find((t) => t.manager?.id === user.id);
-          setAssignees(team ? [team.manager, ...(team.members || [])].filter(Boolean) : [user]);
-        })
-        .catch(() => {});
-    }
-  }, [user]);
-
   const handleStatusChange = async (task, nextStatus) => {
-    setNotice(null);
     try {
       const res = await axiosClient.patch(`/tasks/${task.id}`, { status: nextStatus });
       setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data.task : t)));
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to update task status' });
+      showToast({ type: 'error', text: err.message || 'Unable to update task status' });
     }
   };
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    setNotice(null);
     setDeleting(true);
     try {
       await axiosClient.delete(`/tasks/${deleteTarget.id}`);
-      setNotice({ type: 'success', text: `Deleted task "${deleteTarget.title}".` });
+      showToast({ type: 'success', text: `Deleted task "${deleteTarget.title}".` });
       setDeleteTarget(null);
       fetchTasks(pagination.page);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to delete task' });
+      showToast({ type: 'error', text: err.message || 'Unable to delete task' });
     } finally {
       setDeleting(false);
     }
@@ -144,7 +129,10 @@ export function TasksPage() {
         </button>
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">
@@ -378,7 +366,7 @@ export function TasksPage() {
         initialTask={editingTask}
         onClose={() => setModalOpen(false)}
         onSaved={(saved, isEdit) => {
-          setNotice({
+          showToast({
             type: 'success',
             text: isEdit ? `Updated "${saved.title}".` : `Created "${saved.title}".`,
           });

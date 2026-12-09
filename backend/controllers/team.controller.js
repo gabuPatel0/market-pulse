@@ -1,39 +1,24 @@
 const teamService = require('../services/team.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listTeams = async (req, res, next) => {
-  try {
-    const teams = await teamService.listTeams();
-    res.status(200).json({ success: true, data: { teams }, message: 'Teams retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listTeams = asyncHandler(async (req, res) => {
+  const teams = await teamService.listTeams();
+  respond(res, 200, { teams }, 'Teams retrieved');
+});
 
-const createTeam = async (req, res, next) => {
-  try {
-    const team = await teamService.createTeam(req.body);
-    res.status(201).json({ success: true, data: { team }, message: 'Team created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createTeam = asyncHandler(async (req, res) => {
+  const team = await teamService.createTeam(req.body);
+  respond(res, 201, { team }, 'Team created');
+});
 
-const updateTeam = async (req, res, next) => {
-  try {
-    const team = await teamService.updateTeam(req.params.id, req.body);
-    res.status(200).json({ success: true, data: { team }, message: 'Team updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateTeam = asyncHandler(async (req, res) => {
+  const team = await teamService.updateTeam(req.params.id, req.body);
+  respond(res, 200, { team }, 'Team updated');
+});
 
-const deleteTeam = async (req, res, next) => {
-  try {
-    await teamService.deleteTeam(req.params.id);
-    res.status(200).json({ success: true, data: null, message: 'Team deleted' });
-  } catch (err) {
-    next(err);
-  }
-};
+const deleteTeam = asyncHandler(async (req, res) => {
+  await teamService.deleteTeam(req.params.id);
+  respond(res, 200, null, 'Team deleted');
+});
 
 module.exports = { listTeams, createTeam, updateTeam, deleteTeam };

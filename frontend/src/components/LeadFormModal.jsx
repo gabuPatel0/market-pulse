@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useAssignableUsers } from '../hooks/useAssignableUsers';
 import { formatCurrency } from '../utils/formatCurrency';
 import { PRICE_LIST_INR } from '../utils/leadMeta';
 import { Modal } from './ui/Modal';
 import { NoticeBanner } from './ui/NoticeBanner';
+
+const LEAD_OWNER_ROLES = ['Admin', 'Sales Manager', 'Sales Representative'];
 
 export function LeadFormModal({ isOpen, initialLead, onClose, onSaved }) {
   const { user } = useAuth();
@@ -12,7 +15,10 @@ export function LeadFormModal({ isOpen, initialLead, onClose, onSaved }) {
 
   const [companies, setCompanies] = useState([]);
   const [contacts, setContacts] = useState([]);
-  const [assignees, setAssignees] = useState([]);
+  const assignees = useAssignableUsers({
+    enabled: isOpen,
+    allowedRoles: LEAD_OWNER_ROLES,
+  });
 
   const [title, setTitle] = useState('');
   const [companyId, setCompanyId] = useState('');
@@ -43,56 +49,39 @@ export function LeadFormModal({ isOpen, initialLead, onClose, onSaved }) {
       .get('/companies', { params: { limit: 100, sortBy: 'name', order: 'asc' } })
       .then((res) => setCompanies(res.data.companies || []))
       .catch(() => {});
-
-    if (user?.role === 'Admin') {
-      axiosClient
-        .get('/users', { params: { status: 'active', limit: 100 } })
-        .then((res) =>
-          setAssignees(
-            (res.data.users || []).filter((u) =>
-              ['Admin', 'Sales Manager', 'Sales Representative'].includes(u.role)
-            )
-          )
-        )
-        .catch(() => {});
-    } else if (user?.role === 'Sales Manager') {
-      axiosClient
-        .get('/teams')
-        .then((res) => {
-          const myTeam = (res.data.teams || []).find((t) => t.manager?.id === user.id);
-          const list = myTeam
-            ? [myTeam.manager, ...(myTeam.members || [])].filter(Boolean)
-            : [user];
-          setAssignees(list);
-        })
-        .catch(() => {});
-    }
   }, [isOpen, initialLead, user]);
 
   useEffect(() => {
     if (!isOpen || !companyId) {
       setContacts([]);
-      return;
+      return undefined;
     }
 
+    let active = true;
     axiosClient
       .get('/contacts', { params: { companyId, limit: 100 } })
       .then((res) => {
+        if (!active) return;
         const list = res.data.contacts || [];
         setContacts(list);
-        if (contactId && !list.some((c) => c.id === contactId)) {
-          setContactId('');
-        }
+        setContactId((prev) => (prev && !list.some((c) => c.id === prev) ? '' : prev));
       })
-      .catch(() => setContacts([]));
+      .catch(() => {
+        if (active) setContacts([]);
+      });
 
-    if (!initialLead && !valueTouched) {
-      const selected = companies.find((c) => c.id === companyId);
-      if (selected) {
-        setEstimatedValue(String(PRICE_LIST_INR[selected.size] ?? PRICE_LIST_INR.Small));
-      }
+    return () => {
+      active = false;
+    };
+  }, [isOpen, companyId]);
+
+  useEffect(() => {
+    if (!isOpen || !companyId || initialLead || valueTouched) return;
+    const selected = companies.find((c) => c.id === companyId);
+    if (selected) {
+      setEstimatedValue(String(PRICE_LIST_INR[selected.size] ?? PRICE_LIST_INR.Small));
     }
-  }, [isOpen, companyId, companies, initialLead, valueTouched, contactId]);
+  }, [isOpen, companyId, companies, initialLead, valueTouched]);
 
   const selectedCompany = companies.find((c) => c.id === companyId);
   const suggestedValue = selectedCompany ? PRICE_LIST_INR[selectedCompany.size] : null;

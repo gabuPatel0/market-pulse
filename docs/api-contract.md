@@ -325,6 +325,11 @@ Protected (all active roles). Server-side pagination, search, filter, and sortin
   "success": true,
   "data": {
     "companies": [],
+    "intentSummary": {
+      "total": 0,
+      "tiers": { "High": 0, "Medium": 0, "Low": 0 },
+      "scoreBuckets": []
+    },
     "pagination": { "total": 0, "page": 1, "limit": 20, "pages": 1 }
   },
   "message": "Companies retrieved"
@@ -415,6 +420,7 @@ Protected (all active roles). Server-side pagination, role-scoped filtering, and
   "data": {
     "leads": [],
     "openPipelineValue": 0,
+    "stageSummary": [],
     "pagination": { "total": 0, "page": 1, "limit": 20, "pages": 1 }
   },
   "message": "Leads retrieved"

@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
+import { useToast } from '../hooks/useToast';
 
 const ROLES = ['Admin', 'Sales Manager', 'Sales Representative', 'Marketing Manager'];
 const STATUS_FILTERS = [
@@ -19,6 +20,7 @@ const STATUS_BADGE = {
 };
 
 export function AdminUsersPage() {
+  const { showToast } = useToast();
   const [users, setUsers] = useState([]);
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
   const [statusFilter, setStatusFilter] = useState('');
@@ -27,11 +29,12 @@ export function AdminUsersPage() {
   const [roleDrafts, setRoleDrafts] = useState({});
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const fetchUsers = useCallback(
     async (page = 1) => {
       setLoading(true);
+      setLoadError('');
       try {
         const params = { page, limit: 20 };
         if (statusFilter) params.status = statusFilter;
@@ -46,7 +49,7 @@ export function AdminUsersPage() {
           Object.fromEntries(list.map((u) => [u.id, u.role || 'Sales Representative']))
         );
       } catch (err) {
-        setNotice({ type: 'error', text: err.message || 'Unable to load users' });
+        setLoadError(err.message || 'Unable to load users');
       } finally {
         setLoading(false);
       }
@@ -62,7 +65,6 @@ export function AdminUsersPage() {
   }, [fetchUsers]);
 
   const handleUpdateUser = async (targetUser, nextStatus) => {
-    setNotice(null);
     setSavingId(targetUser.id);
     const chosenRole = roleDrafts[targetUser.id] || targetUser.role || 'Sales Representative';
 
@@ -73,12 +75,12 @@ export function AdminUsersPage() {
       });
       const updated = res.data.user;
       setUsers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
-      setNotice({
+      showToast({
         type: 'success',
         text: `${updated.name} set to ${updated.status} (${updated.role}).`,
       });
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to update user' });
+      showToast({ type: 'error', text: err.message || 'Unable to update user' });
     } finally {
       setSavingId(null);
     }
@@ -100,7 +102,10 @@ export function AdminUsersPage() {
         </span>
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 md:flex-row md:items-center md:justify-between">

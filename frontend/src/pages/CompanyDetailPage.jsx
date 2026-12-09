@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { CompanyFormModal } from '../components/CompanyFormModal';
 import { ContactFormModal } from '../components/ContactFormModal';
 import { NotesTimeline } from '../components/NotesTimeline';
@@ -10,7 +11,6 @@ import { CompanyActivityTimeline } from '../components/CompanyActivityTimeline';
 import { IntentScoreCard } from '../components/IntentScoreCard';
 import { TasksSection } from '../components/TasksSection';
 import { ConfirmDialog } from '../components/ui/Modal';
-import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 import { formatCurrency } from '../utils/formatCurrency';
 import { STAGE_BADGE_CLASSES, TERMINAL_STAGES } from '../utils/leadMeta';
@@ -19,13 +19,14 @@ export function CompanyDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canDeleteContact = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
 
   const [company, setCompany] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [leads, setLeads] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
 
   const [editCompanyOpen, setEditCompanyOpen] = useState(false);
@@ -36,6 +37,7 @@ export function CompanyDetailPage() {
 
   const fetchDetail = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const [compRes, leadsRes] = await Promise.all([
         axiosClient.get(`/companies/${id}`),
@@ -45,7 +47,7 @@ export function CompanyDetailPage() {
       setContacts(compRes.data.contacts || []);
       setLeads(leadsRes.data.leads || []);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to load company' });
+      setLoadError(err.message || 'Unable to load company');
     } finally {
       setLoading(false);
     }
@@ -57,15 +59,14 @@ export function CompanyDetailPage() {
 
   const handleDeleteContact = async () => {
     if (!deleteTarget) return;
-    setNotice(null);
     setDeletingContact(true);
     try {
       await axiosClient.delete(`/contacts/${deleteTarget.id}`);
       setContacts((prev) => prev.filter((c) => c.id !== deleteTarget.id));
-      setNotice({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
+      showToast({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
       setDeleteTarget(null);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to delete contact' });
+      showToast({ type: 'error', text: err.message || 'Unable to delete contact' });
     } finally {
       setDeletingContact(false);
     }
@@ -83,7 +84,7 @@ export function CompanyDetailPage() {
   if (!company) {
     return (
       <div className="mp-panel p-6 max-w-lg">
-        <p className="text-sm text-rose-700">{notice?.text || 'Company not found.'}</p>
+        <p className="text-sm text-rose-700">{loadError || 'Company not found.'}</p>
         <button
           type="button"
           onClick={() => navigate('/companies')}
@@ -120,8 +121,6 @@ export function CompanyDetailPage() {
           </button>
         )}
       </div>
-
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <section className="lg:col-span-2 mp-panel p-6">
@@ -193,7 +192,7 @@ export function CompanyDetailPage() {
               scoreBreakdown: result.scoreBreakdown,
               highIntentNotified: prev.highIntentNotified || result.highIntentTriggered,
             }));
-            setNotice({
+            showToast({
               type: 'success',
               text: `Intent score recalculated: ${result.intentScore}/100 (${result.tier}).`,
             });
@@ -375,7 +374,7 @@ export function CompanyDetailPage() {
         onClose={() => setEditCompanyOpen(false)}
         onSaved={(updated) => {
           setCompany(updated);
-          setNotice({ type: 'success', text: `Updated ${updated.name}.` });
+          showToast({ type: 'success', text: `Updated ${updated.name}.` });
           fetchDetail();
         }}
       />
@@ -386,7 +385,7 @@ export function CompanyDetailPage() {
         fixedCompany={company}
         onClose={() => setContactModalOpen(false)}
         onSaved={(saved, isEdit) => {
-          setNotice({
+          showToast({
             type: 'success',
             text: isEdit ? `Updated ${saved.name}.` : `Added ${saved.name}.`,
           });

@@ -232,7 +232,7 @@ const app = require('../app');
 const Company = require('../models/Company');
 const Contact = require('../models/Contact');
 const Activity = require('../models/Activity');
-const notificationHook = require('../services/notificationHook.service');
+const notificationService = require('../services/notification.service');
 const scoringService = require('../services/scoring.service');
 
 const seedUser = (role) => {
@@ -494,7 +494,7 @@ describe('Step 6: Buying Intent Scoring Engine', () => {
 
   it('caps score at 100 while preserving rawTotal and triggers high-intent hook once at 70+', async () => {
     const highIntentSpy = jest
-      .spyOn(notificationHook, 'onHighIntentCompany')
+      .spyOn(notificationService, 'onHighIntentCompany')
       .mockResolvedValue(undefined);
 
     // 2 contact_form (60) -> still under 70

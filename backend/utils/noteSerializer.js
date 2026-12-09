@@ -1,4 +1,4 @@
-const { formatRef } = require('./leadSerializer');
+const { formatRef } = require('./refSerializer');
 
 const sanitizeNote = (note) => ({
   id: String(note._id),

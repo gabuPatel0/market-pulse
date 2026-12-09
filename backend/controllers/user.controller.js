@@ -1,29 +1,14 @@
 const userService = require('../services/user.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listUsers = async (req, res, next) => {
-  try {
-    const data = await userService.listUsers(req.query);
-    res.status(200).json({
-      success: true,
-      data,
-      message: 'Users retrieved',
-    });
-  } catch (err) {
-    next(err);
-  }
-};
+const listUsers = asyncHandler(async (req, res) => {
+  const data = await userService.listUsers(req.query);
+  respond(res, 200, data, 'Users retrieved');
+});
 
-const approveUser = async (req, res, next) => {
-  try {
-    const user = await userService.approveUser(req.params.id, req.body);
-    res.status(200).json({
-      success: true,
-      data: { user },
-      message: 'User updated',
-    });
-  } catch (err) {
-    next(err);
-  }
-};
+const approveUser = asyncHandler(async (req, res) => {
+  const user = await userService.approveUser(req.params.id, req.body);
+  respond(res, 200, { user }, 'User updated');
+});
 
 module.exports = { listUsers, approveUser };

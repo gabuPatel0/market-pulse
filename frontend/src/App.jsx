@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ToastProvider } from './context/ToastContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AppLayout } from './layouts/AppLayout';
@@ -52,50 +53,52 @@ function App() {
     <BrowserRouter>
       <RouteTitleSync />
       <AuthProvider>
-        <NotificationProvider>
-          <Routes>
-            <Route path="/login" element={<LoginPage />} />
-            <Route path="/register" element={<RegisterPage />} />
+        <ToastProvider>
+          <NotificationProvider>
+            <Routes>
+              <Route path="/login" element={<LoginPage />} />
+              <Route path="/register" element={<RegisterPage />} />
 
-            <Route
-              element={
-                <ProtectedRoute>
-                  <AppLayout />
-                </ProtectedRoute>
-              }
-            >
-              <Route path="/" element={<OverviewPage />} />
-              <Route path="/companies" element={<CompaniesPage />} />
-              <Route path="/companies/:id" element={<CompanyDetailPage />} />
-              <Route path="/contacts" element={<ContactsPage />} />
-              <Route path="/leads" element={<LeadsPage />} />
-              <Route path="/leads/:id" element={<LeadDetailPage />} />
-              <Route path="/activities" element={<ActivitiesPage />} />
-              <Route path="/campaigns" element={<CampaignsPage />} />
-              <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
-              <Route path="/tasks" element={<TasksPage />} />
               <Route
-                path="/teams"
                 element={
-                  <ProtectedRoute allowedRoles={['Admin', 'Sales Manager']}>
-                    <TeamsPage />
+                  <ProtectedRoute>
+                    <AppLayout />
                   </ProtectedRoute>
                 }
-              />
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route
-                path="/admin/users"
-                element={
-                  <ProtectedRoute allowedRoles={['Admin']}>
-                    <AdminUsersPage />
-                  </ProtectedRoute>
-                }
-              />
-            </Route>
+              >
+                <Route path="/" element={<OverviewPage />} />
+                <Route path="/companies" element={<CompaniesPage />} />
+                <Route path="/companies/:id" element={<CompanyDetailPage />} />
+                <Route path="/contacts" element={<ContactsPage />} />
+                <Route path="/leads" element={<LeadsPage />} />
+                <Route path="/leads/:id" element={<LeadDetailPage />} />
+                <Route path="/activities" element={<ActivitiesPage />} />
+                <Route path="/campaigns" element={<CampaignsPage />} />
+                <Route path="/campaigns/:id" element={<CampaignDetailPage />} />
+                <Route path="/tasks" element={<TasksPage />} />
+                <Route
+                  path="/teams"
+                  element={
+                    <ProtectedRoute allowedRoles={['Admin', 'Sales Manager']}>
+                      <TeamsPage />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route path="/profile" element={<ProfilePage />} />
+                <Route
+                  path="/admin/users"
+                  element={
+                    <ProtectedRoute allowedRoles={['Admin']}>
+                      <AdminUsersPage />
+                    </ProtectedRoute>
+                  }
+                />
+              </Route>
 
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </NotificationProvider>
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </NotificationProvider>
+        </ToastProvider>
       </AuthProvider>
     </BrowserRouter>
   );

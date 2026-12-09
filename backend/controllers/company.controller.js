@@ -1,63 +1,36 @@
 const companyService = require('../services/company.service');
 const scoringService = require('../services/scoring.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listCompanies = async (req, res, next) => {
-  try {
-    const data = await companyService.listCompanies(req.query);
-    res.status(200).json({ success: true, data, message: 'Companies retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listCompanies = asyncHandler(async (req, res) => {
+  const data = await companyService.listCompanies(req.query);
+  respond(res, 200, data, 'Companies retrieved');
+});
 
-const createCompany = async (req, res, next) => {
-  try {
-    const company = await companyService.createCompany(req.body);
-    res.status(201).json({ success: true, data: { company }, message: 'Company created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createCompany = asyncHandler(async (req, res) => {
+  const company = await companyService.createCompany(req.body);
+  respond(res, 201, { company }, 'Company created');
+});
 
-const getCompanyById = async (req, res, next) => {
-  try {
-    const data = await companyService.getCompanyById(req.params.id);
-    res.status(200).json({ success: true, data, message: 'Company retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const getCompanyById = asyncHandler(async (req, res) => {
+  const data = await companyService.getCompanyById(req.params.id);
+  respond(res, 200, data, 'Company retrieved');
+});
 
-const updateCompany = async (req, res, next) => {
-  try {
-    const company = await companyService.updateCompany(req.params.id, req.body);
-    res.status(200).json({ success: true, data: { company }, message: 'Company updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateCompany = asyncHandler(async (req, res) => {
+  const company = await companyService.updateCompany(req.params.id, req.body);
+  respond(res, 200, { company }, 'Company updated');
+});
 
-const archiveCompany = async (req, res, next) => {
-  try {
-    const company = await companyService.archiveCompany(req.params.id);
-    res.status(200).json({ success: true, data: { company }, message: 'Company archived' });
-  } catch (err) {
-    next(err);
-  }
-};
+const archiveCompany = asyncHandler(async (req, res) => {
+  const company = await companyService.archiveCompany(req.params.id);
+  respond(res, 200, { company }, 'Company archived');
+});
 
-const recalculateScore = async (req, res, next) => {
-  try {
-    const data = await scoringService.calculateCompanyScore(req.params.id);
-    res.status(200).json({
-      success: true,
-      data,
-      message: 'Intent score recalculated',
-    });
-  } catch (err) {
-    next(err);
-  }
-};
+const recalculateScore = asyncHandler(async (req, res) => {
+  const data = await scoringService.calculateCompanyScore(req.params.id);
+  respond(res, 200, data, 'Intent score recalculated');
+});
 
 module.exports = {
   listCompanies,

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Contact as ContactIcon, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { ContactFormModal } from '../components/ContactFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -10,6 +11,7 @@ import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
 
 export function ContactsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canDelete = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
 
   const [contacts, setContacts] = useState([]);
@@ -17,7 +19,7 @@ export function ContactsPage() {
   const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, pages: 1 });
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState(null);
@@ -27,6 +29,7 @@ export function ContactsPage() {
   const fetchContacts = useCallback(
     async (page = 1) => {
       setLoading(true);
+      setLoadError('');
       try {
         const params = { page, limit: 15 };
         if (search.trim()) params.search = search.trim();
@@ -34,7 +37,7 @@ export function ContactsPage() {
         setContacts(res.data.contacts || []);
         setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
       } catch (err) {
-        setNotice({ type: 'error', text: err.message || 'Unable to load contacts' });
+        setLoadError(err.message || 'Unable to load contacts');
       } finally {
         setLoading(false);
       }
@@ -66,15 +69,14 @@ export function ContactsPage() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
-    setNotice(null);
     setDeleting(true);
     try {
       await axiosClient.delete(`/contacts/${deleteTarget.id}`);
-      setNotice({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
+      showToast({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
       setDeleteTarget(null);
       fetchContacts(pagination.page);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to delete contact' });
+      showToast({ type: 'error', text: err.message || 'Unable to delete contact' });
     } finally {
       setDeleting(false);
     }
@@ -102,7 +104,10 @@ export function ContactsPage() {
         </button>
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="flex items-center justify-between border-b border-slate-200 p-4 gap-3">
@@ -235,7 +240,7 @@ export function ContactsPage() {
         companies={companies}
         onClose={() => setModalOpen(false)}
         onSaved={(saved, isEdit) => {
-          setNotice({
+          showToast({
             type: 'success',
             text: isEdit ? `Updated ${saved.name}.` : `Added ${saved.name}.`,
           });

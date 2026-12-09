@@ -1,39 +1,24 @@
 const taskService = require('../services/task.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listTasks = async (req, res, next) => {
-  try {
-    const data = await taskService.listTasks(req.user, req.query);
-    res.status(200).json({ success: true, data, message: 'Tasks retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listTasks = asyncHandler(async (req, res) => {
+  const data = await taskService.listTasks(req.user, req.query);
+  respond(res, 200, data, 'Tasks retrieved');
+});
 
-const createTask = async (req, res, next) => {
-  try {
-    const task = await taskService.createTask(req.user, req.body);
-    res.status(201).json({ success: true, data: { task }, message: 'Task created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createTask = asyncHandler(async (req, res) => {
+  const task = await taskService.createTask(req.user, req.body);
+  respond(res, 201, { task }, 'Task created');
+});
 
-const updateTask = async (req, res, next) => {
-  try {
-    const task = await taskService.updateTask(req.params.id, req.user, req.body);
-    res.status(200).json({ success: true, data: { task }, message: 'Task updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateTask = asyncHandler(async (req, res) => {
+  const task = await taskService.updateTask(req.params.id, req.user, req.body);
+  respond(res, 200, { task }, 'Task updated');
+});
 
-const deleteTask = async (req, res, next) => {
-  try {
-    await taskService.deleteTask(req.params.id, req.user);
-    res.status(200).json({ success: true, data: null, message: 'Task deleted' });
-  } catch (err) {
-    next(err);
-  }
-};
+const deleteTask = asyncHandler(async (req, res) => {
+  await taskService.deleteTask(req.params.id, req.user);
+  respond(res, 200, null, 'Task deleted');
+});
 
 module.exports = { listTasks, createTask, updateTask, deleteTask };

@@ -297,6 +297,42 @@ jest.mock('../models/Lead', () => {
     async countDocuments(filter = {}) {
       return mockLeads.filter((l) => mockMatches(l, filter)).length;
     },
+    async aggregate(pipeline = []) {
+      let items = [...mockLeads];
+      for (const stage of pipeline) {
+        if (stage.$match) {
+          items = items.filter((item) => mockMatches(item, stage.$match));
+        } else if (stage.$group) {
+          const groups = new Map();
+          const idExpr = stage.$group._id;
+          for (const item of items) {
+            const key =
+              typeof idExpr === 'string' && idExpr.startsWith('$') ? item[idExpr.slice(1)] : idExpr;
+            if (!groups.has(key)) {
+              const init = { _id: key };
+              for (const field of Object.keys(stage.$group)) {
+                if (field !== '_id') init[field] = 0;
+              }
+              groups.set(key, init);
+            }
+            const acc = groups.get(key);
+            for (const [field, op] of Object.entries(stage.$group)) {
+              if (field === '_id') continue;
+              if (op.$sum === 1) {
+                acc[field] += 1;
+              } else if (op.$sum && Array.isArray(op.$sum.$ifNull)) {
+                const [ref, fallback] = op.$sum.$ifNull;
+                const raw =
+                  typeof ref === 'string' && ref.startsWith('$') ? item[ref.slice(1)] : ref;
+                acc[field] += Number(raw ?? fallback) || 0;
+              }
+            }
+          }
+          items = Array.from(groups.values());
+        }
+      }
+      return items;
+    },
     async exists(filter = {}) {
       const match = mockLeads.find((l) => mockMatches(l, filter));
       return match ? { _id: match._id } : null;
@@ -543,10 +579,18 @@ describe('Step 4: Leads Pipeline & Notes Timeline', () => {
     expect(mgrList.body.data.leads[0].title).toBe('Rep1 Lead');
 
     const adminList = await request(app)
-      .get('/api/leads')
+      .get('/api/leads?limit=1')
       .set('Authorization', `Bearer ${adminAuth.token}`);
     expect(adminList.status).toBe(200);
-    expect(adminList.body.data.leads).toHaveLength(2);
+    expect(adminList.body.data.leads).toHaveLength(1);
+    expect(adminList.body.data.pagination.total).toBe(2);
+    const newStageSummary = adminList.body.data.stageSummary.find((row) => row.stage === 'New');
+    expect(newStageSummary).toEqual({ stage: 'New', count: 2, value: 200000 });
+    expect(rep1List.body.data.stageSummary.find((row) => row.stage === 'New')).toEqual({
+      stage: 'New',
+      count: 1,
+      value: 50000,
+    });
   });
 
   it('blocks deleting a contact with open leads and allows after lead closes', async () => {

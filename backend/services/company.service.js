@@ -94,17 +94,51 @@ const listCompanies = async ({
   const sortDirection = order === 'asc' ? 1 : -1;
   const { pageNum, limitNum, skip } = parsePagination(page, limit);
 
-  const [companies, total] = await Promise.all([
+  const baseArchivedFilter = { archived: archived === 'true' };
+
+  const [companies, total, intentAgg] = await Promise.all([
     Company.find(filter)
       .sort({ [sortField]: sortDirection })
       .skip(skip)
       .limit(limitNum)
       .lean(),
     Company.countDocuments(filter),
+    Company.aggregate([
+      { $match: baseArchivedFilter },
+      { $sort: { name: 1 } },
+      {
+        $group: {
+          _id: { $ifNull: ['$intentScore', 0] },
+          count: { $sum: 1 },
+          sampleName: { $first: '$name' },
+        },
+      },
+      { $sort: { _id: 1 } },
+    ]),
   ]);
+
+  const tiers = { High: 0, Medium: 0, Low: 0 };
+  let totalCompanies = 0;
+  const scoreBuckets = intentAgg.map((bucket) => {
+    const score = Math.max(0, Math.min(100, Number(bucket._id) || 0));
+    const count = Number(bucket.count) || 0;
+    totalCompanies += count;
+    const tierLabel = getIntentTier(score);
+    tiers[tierLabel] = (tiers[tierLabel] || 0) + count;
+    return {
+      score,
+      count,
+      sampleName: bucket.sampleName || 'Account',
+    };
+  });
 
   return {
     companies: companies.map(sanitizeCompany),
+    intentSummary: {
+      total: totalCompanies,
+      tiers,
+      scoreBuckets,
+    },
     pagination: buildPaginationMeta(total, pageNum, limitNum),
   };
 };

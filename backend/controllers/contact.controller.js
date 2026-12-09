@@ -1,39 +1,24 @@
 const contactService = require('../services/contact.service');
+const { asyncHandler, respond } = require('../utils/controllerHelpers');
 
-const listContacts = async (req, res, next) => {
-  try {
-    const data = await contactService.listContacts(req.query);
-    res.status(200).json({ success: true, data, message: 'Contacts retrieved' });
-  } catch (err) {
-    next(err);
-  }
-};
+const listContacts = asyncHandler(async (req, res) => {
+  const data = await contactService.listContacts(req.query);
+  respond(res, 200, data, 'Contacts retrieved');
+});
 
-const createContact = async (req, res, next) => {
-  try {
-    const contact = await contactService.createContact(req.body);
-    res.status(201).json({ success: true, data: { contact }, message: 'Contact created' });
-  } catch (err) {
-    next(err);
-  }
-};
+const createContact = asyncHandler(async (req, res) => {
+  const contact = await contactService.createContact(req.body);
+  respond(res, 201, { contact }, 'Contact created');
+});
 
-const updateContact = async (req, res, next) => {
-  try {
-    const contact = await contactService.updateContact(req.params.id, req.body);
-    res.status(200).json({ success: true, data: { contact }, message: 'Contact updated' });
-  } catch (err) {
-    next(err);
-  }
-};
+const updateContact = asyncHandler(async (req, res) => {
+  const contact = await contactService.updateContact(req.params.id, req.body);
+  respond(res, 200, { contact }, 'Contact updated');
+});
 
-const deleteContact = async (req, res, next) => {
-  try {
-    await contactService.deleteContact(req.params.id);
-    res.status(200).json({ success: true, data: null, message: 'Contact deleted' });
-  } catch (err) {
-    next(err);
-  }
-};
+const deleteContact = asyncHandler(async (req, res) => {
+  await contactService.deleteContact(req.params.id);
+  respond(res, 200, null, 'Contact deleted');
+});
 
 module.exports = { listContacts, createContact, updateContact, deleteContact };

@@ -6,7 +6,7 @@ Technical design decisions. [readme.md](readme.md) covers setup, features, and r
 Three-layer MERN application:
 
 ```
-Frontend (React + Vite + Tailwind + Recharts)
+Frontend (React + Vite + Tailwind)
   pages, components, forms, dashboard, navigation
         ↕  Axios (HTTP + JWT) & Socket.IO client
 Backend (Node.js + Express + Socket.IO)
@@ -107,7 +107,7 @@ All 5 triggers (`high_intent`, `lead_assigned`, `lead_status_changed`, `campaign
 All thresholds live in `backend/config/rules.js` and environment variables. `backend/seed/seed.js` (`npm run seed`, optional `--reset`) deterministically upserts all collections including 10-day backdated activities.
 
 ### AD-21: Frontend libraries & code style
-Tailwind CSS, Lucide icons, and Recharts (`OverviewCharts.jsx`), formatted with Prettier and checked by ESLint.
+Tailwind CSS, Lucide icons, and custom CSS analytics visualizations (`OverviewCharts.jsx`), formatted with Prettier and checked by ESLint.
 
 ### AD-22: Hosting
 MongoDB Atlas (database), Render Web Service (backend + Socket.IO; `/api/health` readiness endpoint, comma-separated CORS origins), and Cloudflare Pages (CRM + demo-site with `public/_redirects` SPA fallback).

@@ -1,7 +1,7 @@
+const AppError = require('../utils/AppError');
+
 const notFound = (req, res, next) => {
-  const error = new Error(`Not found - ${req.originalUrl}`);
-  error.statusCode = 404;
-  next(error);
+  next(new AppError(`Not found - ${req.originalUrl}`, 404));
 };
 
 const errorHandler = (err, req, res, _next) => {

@@ -1,43 +1,8 @@
 import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import {
-  Bell,
-  Check,
-  CheckCheck,
-  Clock,
-  Flame,
-  RefreshCw,
-  Target,
-  UserPlus,
-  X,
-} from 'lucide-react';
+import { Bell, Check, CheckCheck } from 'lucide-react';
 import { useNotifications } from '../hooks/useNotifications';
-
-const NOTIF_ICONS = {
-  high_intent: { icon: Flame, tone: 'text-emerald-700 bg-emerald-50 border-emerald-200' },
-  lead_assigned: { icon: UserPlus, tone: 'text-blue-700 bg-blue-50 border-blue-200' },
-  lead_status_changed: { icon: RefreshCw, tone: 'text-sky-700 bg-sky-50 border-sky-200' },
-  campaign_target_reached: {
-    icon: Target,
-    tone: 'text-emerald-700 bg-emerald-50 border-emerald-200',
-  },
-  task_due_soon: { icon: Clock, tone: 'text-amber-700 bg-amber-50 border-amber-200' },
-};
-
-const getEntityPath = (notif) => {
-  switch (notif.entityType) {
-    case 'company':
-      return `/companies/${notif.entityId}`;
-    case 'lead':
-      return `/leads/${notif.entityId}`;
-    case 'campaign':
-      return `/campaigns/${notif.entityId}`;
-    case 'task':
-      return '/tasks';
-    default:
-      return '/';
-  }
-};
+import { getEntityPath, NOTIF_ICONS } from '../utils/notificationMeta';
 
 const formatRelative = (dateStr) => {
   const diffMin = Math.floor((Date.now() - new Date(dateStr).getTime()) / 60000);
@@ -49,8 +14,7 @@ const formatRelative = (dateStr) => {
 };
 
 export function NotificationBell() {
-  const { notifications, unreadCount, toasts, dismissToast, markAsRead, markAllAsRead } =
-    useNotifications();
+  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
   const [open, setOpen] = useState(false);
   const popoverId = useId();
   const navigate = useNavigate();
@@ -177,47 +141,6 @@ export function NotificationBell() {
             </div>
           </>
         )}
-      </div>
-
-      <div
-        aria-live="polite"
-        className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 w-80 pointer-events-none"
-      >
-        {toasts.map((t) => {
-          const meta = NOTIF_ICONS[t.type] || NOTIF_ICONS.lead_assigned;
-          const Icon = meta.icon;
-          return (
-            <div
-              key={t.id}
-              role="status"
-              className="pointer-events-auto flex items-start gap-2.5 rounded-[10px] border border-slate-200 bg-white p-3.5 text-xs shadow-md"
-            >
-              <span
-                className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${meta.tone}`}
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  dismissToast(t.id);
-                  handleNavigate(t);
-                }}
-                className="flex-1 text-left font-medium text-slate-900 hover:text-blue-700"
-              >
-                {t.message}
-              </button>
-              <button
-                type="button"
-                onClick={() => dismissToast(t.id)}
-                aria-label="Dismiss notification toast"
-                className="rounded p-0.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-              </button>
-            </div>
-          );
-        })}
       </div>
     </>
   );

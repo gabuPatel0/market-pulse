@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { TeamFormModal } from '../components/TeamFormModal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -9,13 +10,14 @@ import { TableSkeleton } from '../components/ui/TablePrimitives';
 
 export function TeamsPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const isAdmin = user?.role === 'Admin';
 
   const [teams, setTeams] = useState([]);
   const [managers, setManagers] = useState([]);
   const [reps, setReps] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState(null);
@@ -25,11 +27,12 @@ export function TeamsPage() {
 
   const loadTeams = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await axiosClient.get('/teams');
       setTeams(res.data.teams || []);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to load teams' });
+      setLoadError(err.message || 'Unable to load teams');
     } finally {
       setLoading(false);
     }
@@ -69,22 +72,21 @@ export function TeamsPage() {
   };
 
   const handleSaved = async (message) => {
-    setNotice({ type: 'success', text: message });
+    showToast({ type: 'success', text: message });
     await Promise.all([loadTeams(), loadAssignableUsers()]);
   };
 
   const handleDelete = async () => {
     if (!confirmDelete) return;
-    setNotice(null);
     setDeleting(true);
     try {
       await axiosClient.delete(`/teams/${confirmDelete.id}`);
       const deletedName = confirmDelete.name;
       setConfirmDelete(null);
-      setNotice({ type: 'success', text: `Team "${deletedName}" deleted.` });
+      showToast({ type: 'success', text: `Team "${deletedName}" deleted.` });
       await Promise.all([loadTeams(), loadAssignableUsers()]);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to delete team' });
+      showToast({ type: 'error', text: err.message || 'Unable to delete team' });
     } finally {
       setDeleting(false);
     }
@@ -111,7 +113,10 @@ export function TeamsPage() {
         )}
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="overflow-x-auto">

@@ -1,7 +1,7 @@
 const Activity = require('../models/Activity');
 const Company = require('../models/Company');
 const rules = require('../config/rules');
-const notificationHook = require('./notificationHook.service');
+const notificationService = require('./notification.service');
 const AppError = require('../utils/AppError');
 const { getIntentTier } = require('../utils/intentTier');
 
@@ -116,21 +116,25 @@ const calculateCompanyScore = (companyId) =>
     const capped = Math.min(rules.maxIntentScore, rawTotal);
     const intentScore = Math.max(company.intentScore || 0, capped);
 
-    await Company.findByIdAndUpdate(company._id, {
-      $set: { intentScore, scoreBreakdown },
-    });
-
     let highIntentTriggered = false;
     if (intentScore >= rules.highIntentThreshold && !company.highIntentNotified) {
       const claimed = await Company.findOneAndUpdate(
         { _id: company._id, highIntentNotified: false },
-        { $set: { highIntentNotified: true } },
+        { $set: { intentScore, scoreBreakdown, highIntentNotified: true } },
         { new: true }
       );
       if (claimed) {
         highIntentTriggered = true;
-        await notificationHook.onHighIntentCompany(claimed);
+        await notificationService.onHighIntentCompany(claimed);
+      } else {
+        await Company.findByIdAndUpdate(company._id, {
+          $set: { intentScore, scoreBreakdown },
+        });
       }
+    } else {
+      await Company.findByIdAndUpdate(company._id, {
+        $set: { intentScore, scoreBreakdown },
+      });
     }
 
     return {

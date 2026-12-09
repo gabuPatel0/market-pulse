@@ -23,6 +23,7 @@ module.exports = {
     repeatVisitBonus: 10,
   },
   maxIntentScore: 100,
+  mediumIntentThreshold: 40,
   highIntentThreshold: 70,
   visitWindowDays: toPositiveInt(process.env.VISIT_WINDOW_DAYS, 7),
   repeatVisitThreshold: toPositiveInt(process.env.REPEAT_VISIT_THRESHOLD, 3),

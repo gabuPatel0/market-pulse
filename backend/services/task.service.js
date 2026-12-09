@@ -4,7 +4,7 @@ const Lead = require('../models/Lead');
 const User = require('../models/User');
 const teamService = require('./team.service');
 const AppError = require('../utils/AppError');
-const { formatRef } = require('../utils/leadSerializer');
+const { formatRef } = require('../utils/refSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
 
 const getCallerId = (user) => String(user.id || user._id);

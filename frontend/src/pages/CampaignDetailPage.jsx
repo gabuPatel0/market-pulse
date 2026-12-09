@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Copy, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { CampaignFormModal } from '../components/CampaignFormModal';
 import { TargetAccountsModal } from '../components/TargetAccountsModal';
-import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { CAMPAIGN_STATUS_BADGE } from '../utils/campaignMeta';
 import { getIntentTier, SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 import { STAGE_BADGE_CLASSES } from '../utils/leadMeta';
@@ -15,6 +15,7 @@ export function CampaignDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canManage = ['Admin', 'Marketing Manager'].includes(user?.role);
 
   const [campaign, setCampaign] = useState(null);
@@ -23,7 +24,7 @@ export function CampaignDetailPage() {
   const [leads, setLeads] = useState([]);
   const [demoSiteUrl, setDemoSiteUrl] = useState('');
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [copied, setCopied] = useState(false);
 
   const [editOpen, setEditOpen] = useState(false);
@@ -31,6 +32,7 @@ export function CampaignDetailPage() {
 
   const fetchDetail = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     try {
       const res = await axiosClient.get(`/campaigns/${id}`);
       setCampaign(res.data.campaign);
@@ -39,7 +41,7 @@ export function CampaignDetailPage() {
       setLeads(res.data.leads || []);
       setDemoSiteUrl(res.data.demoSiteUrl || '');
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to load campaign' });
+      setLoadError(err.message || 'Unable to load campaign');
     } finally {
       setLoading(false);
     }
@@ -56,7 +58,7 @@ export function CampaignDetailPage() {
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      setNotice({ type: 'error', text: 'Clipboard unavailable; copy the URL manually.' });
+      showToast({ type: 'error', text: 'Clipboard unavailable; copy the URL manually.' });
     }
   };
 
@@ -65,13 +67,12 @@ export function CampaignDetailPage() {
   };
 
   const handleRemoveCompany = async (companyId) => {
-    setNotice(null);
     try {
       await axiosClient.delete(`/campaigns/${id}/accounts/${companyId}`);
       setTargetedCompanies((prev) => prev.filter((c) => c.id !== companyId));
-      setNotice({ type: 'success', text: 'Removed company from target list.' });
+      showToast({ type: 'success', text: 'Removed company from target list.' });
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to remove company' });
+      showToast({ type: 'error', text: err.message || 'Unable to remove company' });
     }
   };
 
@@ -87,7 +88,7 @@ export function CampaignDetailPage() {
   if (!campaign) {
     return (
       <div className="mp-panel p-6 max-w-lg">
-        <p className="text-sm text-rose-700">{notice?.text || 'Campaign not found.'}</p>
+        <p className="text-sm text-rose-700">{loadError || 'Campaign not found.'}</p>
         <button
           type="button"
           onClick={() => navigate('/campaigns')}
@@ -122,8 +123,6 @@ export function CampaignDetailPage() {
           </button>
         )}
       </div>
-
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <section className="lg:col-span-2 mp-panel p-6 space-y-5">
@@ -369,7 +368,7 @@ export function CampaignDetailPage() {
         onSaved={(updated) => {
           setCampaign(updated);
           setDemoSiteUrl(updated.demoSiteUrl);
-          setNotice({ type: 'success', text: `Updated "${updated.name}".` });
+          showToast({ type: 'success', text: `Updated "${updated.name}".` });
         }}
       />
 
@@ -380,9 +379,9 @@ export function CampaignDetailPage() {
         onClose={() => setAccountsModalOpen(false)}
         onUpdated={(nextTargeted, msg) => {
           setTargetedCompanies(nextTargeted);
-          setNotice({ type: 'success', text: msg });
+          showToast({ type: 'success', text: msg });
         }}
-        onError={(msg) => setNotice({ type: 'error', text: msg })}
+        onError={(msg) => showToast({ type: 'error', text: msg })}
       />
     </div>
   );

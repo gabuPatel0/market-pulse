@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useAssignableUsers } from '../hooks/useAssignableUsers';
 import { Modal } from './ui/Modal';
 import { NoticeBanner } from './ui/NoticeBanner';
 
@@ -32,7 +33,10 @@ export function TaskFormModal({
   const [dueDate, setDueDate] = useState('');
   const [status, setStatus] = useState('pending');
 
-  const [assignees, setAssignees] = useState([]);
+  const assignees = useAssignableUsers({
+    enabled: isOpen,
+    fallbackToSelf: true,
+  });
   const [companies, setCompanies] = useState([]);
   const [leads, setLeads] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -48,23 +52,6 @@ export function TaskFormModal({
     setDueDate(toLocalDatetimeInput(initialTask?.dueDate));
     setStatus(initialTask?.status || 'pending');
     setError('');
-
-    if (user?.role === 'Admin') {
-      axiosClient
-        .get('/users', { params: { status: 'active', limit: 100 } })
-        .then((res) => setAssignees(res.data.users || []))
-        .catch(() => setAssignees([user]));
-    } else if (user?.role === 'Sales Manager') {
-      axiosClient
-        .get('/teams')
-        .then((res) => {
-          const team = (res.data.teams || []).find((t) => t.manager?.id === user.id);
-          setAssignees(team ? [team.manager, ...(team.members || [])].filter(Boolean) : [user]);
-        })
-        .catch(() => setAssignees([user]));
-    } else if (user) {
-      setAssignees([user]);
-    }
 
     if (!fixedCompanyId && !fixedLeadId) {
       axiosClient

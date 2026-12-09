@@ -1,22 +1,13 @@
 const Team = require('../models/Team');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
-
-const serializeUserRef = (user) =>
-  user
-    ? {
-        id: String(user._id),
-        name: user.name,
-        email: user.email,
-        role: user.role,
-      }
-    : null;
+const { formatRef } = require('../utils/refSerializer');
 
 const serializeTeam = (team, members = []) => ({
   id: String(team._id),
   name: team.name,
-  manager: serializeUserRef(team.manager),
-  members: members.map(serializeUserRef),
+  manager: formatRef(team.manager, ['name', 'email', 'role']),
+  members: members.map((m) => formatRef(m, ['name', 'email', 'role'])),
   memberCount: members.length,
   createdAt: team.createdAt,
   updatedAt: team.updatedAt,
@@ -111,23 +102,45 @@ const updateTeam = async (teamId, { name, managerId, memberIds }) => {
     throw new AppError('Team not found', 404);
   }
 
+  let nextName;
   if (name !== undefined) {
     const trimmed = typeof name === 'string' ? name.trim() : '';
     if (trimmed.length < 2) {
       throw new AppError('Team name must be at least 2 characters', 400);
     }
-    team.name = trimmed;
+    if (trimmed !== team.name) {
+      const nameConflict = await Team.exists({ name: trimmed });
+      if (nameConflict && String(nameConflict._id) !== String(team._id)) {
+        throw new AppError('Duplicate value for name', 409);
+      }
+    }
+    nextName = trimmed;
   }
 
-  if (managerId !== undefined && String(managerId) !== String(team.manager)) {
+  const previousManagerId = team.manager;
+  const managerChanged = managerId !== undefined && String(managerId) !== String(previousManagerId);
+  if (managerChanged) {
     await validateManager(managerId, team._id);
-    await User.updateMany({ _id: { $in: [team.manager] } }, { $set: { team: null } });
+  }
+
+  const hasMemberUpdate = Array.isArray(memberIds);
+  const uniqueMemberIds = hasMemberUpdate ? await validateMembers(memberIds) : null;
+
+  // Persist Team only after all validations succeed, then sync User.team ownership
+  if (nextName !== undefined) {
+    team.name = nextName;
+  }
+  if (managerChanged) {
     team.manager = managerId;
+  }
+  await team.save();
+
+  if (managerChanged) {
+    await User.updateMany({ _id: { $in: [previousManagerId] } }, { $set: { team: null } });
     await User.updateMany({ _id: { $in: [managerId] } }, { $set: { team: team._id } });
   }
 
-  if (Array.isArray(memberIds)) {
-    const uniqueMemberIds = await validateMembers(memberIds);
+  if (hasMemberUpdate) {
     await User.updateMany(
       { team: team._id, role: 'Sales Representative', _id: { $nin: uniqueMemberIds } },
       { $set: { team: null } }
@@ -137,7 +150,6 @@ const updateTeam = async (teamId, { name, managerId, memberIds }) => {
     }
   }
 
-  await team.save();
   return getTeamById(team._id);
 };
 
@@ -147,8 +159,19 @@ const deleteTeam = async (teamId) => {
     throw new AppError('Team not found', 404);
   }
 
-  await User.updateMany({ team: team._id }, { $set: { team: null } });
   await Team.findByIdAndDelete(team._id);
+  await User.updateMany({ team: team._id }, { $set: { team: null } });
+};
+
+const assertNotTeamManager = async (userId) => {
+  const managesTeam = await Team.exists({ manager: userId });
+  if (managesTeam) {
+    throw new AppError('Reassign or delete the team managed by this Sales Manager first', 400);
+  }
+};
+
+const clearUserTeam = async (userId) => {
+  await User.updateMany({ _id: { $in: [userId] } }, { $set: { team: null } });
 };
 
 const getManagedTeamUserIds = async (managerId) => {
@@ -163,4 +186,12 @@ const getManagedTeamUserIds = async (managerId) => {
   return [String(managerId), ...reps.map((r) => String(r._id))];
 };
 
-module.exports = { listTeams, createTeam, updateTeam, deleteTeam, getManagedTeamUserIds };
+module.exports = {
+  listTeams,
+  createTeam,
+  updateTeam,
+  deleteTeam,
+  getManagedTeamUserIds,
+  assertNotTeamManager,
+  clearUserTeam,
+};

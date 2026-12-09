@@ -380,7 +380,7 @@ const Campaign = require('../models/Campaign');
 const CampaignAccount = require('../models/CampaignAccount');
 const Company = require('../models/Company');
 const Contact = require('../models/Contact');
-const notificationHook = require('../services/notificationHook.service');
+const notificationService = require('../services/notification.service');
 
 const seedUser = (role, email) => {
   const user = { _id: mockNextId('user'), name: role, email, role, status: 'active', team: null };
@@ -550,7 +550,7 @@ describe('Step 7: Campaigns & Attribution', () => {
 
   it('attributes demo-site activities, counts only contact_form toward goal, and triggers hook once', async () => {
     const goalSpy = jest
-      .spyOn(notificationHook, 'onCampaignTargetReached')
+      .spyOn(notificationService, 'onCampaignTargetReached')
       .mockResolvedValue(undefined);
 
     const created = await request(app)

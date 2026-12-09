@@ -3,9 +3,10 @@ const CampaignAccount = require('../models/CampaignAccount');
 const Company = require('../models/Company');
 const Activity = require('../models/Activity');
 const Lead = require('../models/Lead');
-const notificationHook = require('./notificationHook.service');
+const notificationService = require('./notification.service');
 const AppError = require('../utils/AppError');
 const { sanitizeLead } = require('../utils/leadSerializer');
+const { formatRef } = require('../utils/refSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
 const { normalizeOriginList } = require('../config/cors');
 
@@ -30,15 +31,7 @@ const serializeCampaign = (campaign, metrics = {}) => {
     status: campaign.status,
     targetReachedNotified: Boolean(campaign.targetReachedNotified),
     archived: Boolean(campaign.archived),
-    createdBy: campaign.createdBy
-      ? typeof campaign.createdBy === 'object' && campaign.createdBy._id
-        ? {
-            id: String(campaign.createdBy._id),
-            name: campaign.createdBy.name,
-            email: campaign.createdBy.email,
-          }
-        : String(campaign.createdBy)
-      : null,
+    createdBy: formatRef(campaign.createdBy, ['name', 'email']),
     enquiriesCount,
     progressPercent: Math.min(100, Math.round((enquiriesCount / goal) * 100)),
     targetedCompaniesCount: metrics.targetedCompaniesCount ?? 0,
@@ -377,7 +370,7 @@ const evaluateCampaignProgress = async (campaignId) => {
       { new: true }
     );
     if (claimed) {
-      await notificationHook.onCampaignTargetReached(claimed);
+      await notificationService.onCampaignTargetReached(claimed);
     }
   }
 

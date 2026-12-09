@@ -1,5 +1,5 @@
 const User = require('../models/User');
-const Team = require('../models/Team');
+const teamService = require('./team.service');
 const AppError = require('../utils/AppError');
 const { sanitizeUser } = require('../utils/userSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -55,22 +55,22 @@ const approveUser = async (targetUserId, { role, status }) => {
   }
 
   if (user.role === 'Sales Manager' && (role !== 'Sales Manager' || status !== 'active')) {
-    const managesTeam = await Team.exists({ manager: user._id });
-    if (managesTeam) {
-      throw new AppError('Reassign or delete the team managed by this Sales Manager first', 400);
-    }
+    await teamService.assertNotTeamManager(user._id);
   }
 
-  if (
+  const shouldDetachFromTeam =
     (user.role === 'Sales Representative' || user.role === 'Sales Manager') &&
-    (role !== user.role || status !== 'active')
-  ) {
-    user.team = null;
-  }
+    (role !== user.role || status !== 'active');
 
   user.role = role;
   user.status = status;
   await user.save();
+
+  if (shouldDetachFromTeam) {
+    await teamService.clearUserTeam(user._id);
+    const updatedUser = await User.findById(user._id).lean();
+    return sanitizeUser(updatedUser || user);
+  }
 
   return sanitizeUser(user);
 };

@@ -3,18 +3,19 @@ import { Link } from 'react-router-dom';
 import { Archive, Building2, Flame, Pencil, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { CompanyFormModal } from '../components/CompanyFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
-import { getIntentTier, SIZE_BADGE_CLASSES } from '../utils/companyMeta';
+import { getIntentTier, INTENT_TIERS, SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 
 const SIZE_TABS = ['All', 'Small', 'Medium', 'Large'];
 const INTENT_FILTERS = [
   { value: 'All', label: 'All intent' },
-  { value: 'High', label: 'High (70+)' },
-  { value: 'Medium', label: 'Medium (40–69)' },
-  { value: 'Low', label: 'Low (0–39)' },
+  { value: 'High', label: `High (${INTENT_TIERS.High.min}+)` },
+  { value: 'Medium', label: `Medium (${INTENT_TIERS.Medium.range})` },
+  { value: 'Low', label: `Low (${INTENT_TIERS.Low.range})` },
 ];
 const SORT_OPTIONS = [
   { value: 'intentScore:desc', label: 'Intent Score (High to Low)' },
@@ -27,6 +28,7 @@ const SORT_OPTIONS = [
 
 export function CompaniesPage() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const canArchive = ['Admin', 'Sales Manager'].includes(user?.role);
 
   const [companies, setCompanies] = useState([]);
@@ -37,7 +39,7 @@ export function CompaniesPage() {
   const [industryFilter, setIndustryFilter] = useState('');
   const [sortOption, setSortOption] = useState('intentScore:desc');
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState(null);
+  const [loadError, setLoadError] = useState('');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState(null);
@@ -47,19 +49,17 @@ export function CompaniesPage() {
   const fetchCompanies = useCallback(
     async (page = 1) => {
       setLoading(true);
+      setLoadError('');
       const [sortBy, order] = sortOption.split(':');
       try {
         const params = { page, limit: 15, sortBy, order };
         if (search.trim()) params.search = search.trim();
         if (sizeFilter !== 'All') params.size = sizeFilter;
-        if (intentFilter === 'High') params.minIntentScore = 70;
-        if (intentFilter === 'Medium') {
-          params.minIntentScore = 40;
-          params.maxIntentScore = 69;
-        }
-        if (intentFilter === 'Low') {
-          params.minIntentScore = 0;
-          params.maxIntentScore = 39;
+        if (intentFilter !== 'All' && INTENT_TIERS[intentFilter]) {
+          params.minIntentScore = INTENT_TIERS[intentFilter].min;
+          if (intentFilter !== 'High') {
+            params.maxIntentScore = INTENT_TIERS[intentFilter].max;
+          }
         }
         if (industryFilter.trim()) params.industry = industryFilter.trim();
 
@@ -67,7 +67,7 @@ export function CompaniesPage() {
         setCompanies(res.data.companies || []);
         setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
       } catch (err) {
-        setNotice({ type: 'error', text: err.message || 'Unable to load companies' });
+        setLoadError(err.message || 'Unable to load companies');
       } finally {
         setLoading(false);
       }
@@ -83,7 +83,7 @@ export function CompaniesPage() {
   }, [fetchCompanies]);
 
   const handleSaved = (company, isEdit) => {
-    setNotice({
+    showToast({
       type: 'success',
       text: isEdit ? `Updated ${company.name}.` : `Added ${company.name} (${company.size}).`,
     });
@@ -92,15 +92,14 @@ export function CompaniesPage() {
 
   const handleArchive = async () => {
     if (!archiveTarget) return;
-    setNotice(null);
     setArchiving(true);
     try {
       await axiosClient.delete(`/companies/${archiveTarget.id}`);
-      setNotice({ type: 'success', text: `${archiveTarget.name} archived.` });
+      showToast({ type: 'success', text: `${archiveTarget.name} archived.` });
       setArchiveTarget(null);
       fetchCompanies(pagination.page);
     } catch (err) {
-      setNotice({ type: 'error', text: err.message || 'Unable to archive company' });
+      showToast({ type: 'error', text: err.message || 'Unable to archive company' });
     } finally {
       setArchiving(false);
     }
@@ -139,7 +138,10 @@ export function CompaniesPage() {
         </button>
       </div>
 
-      <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+      <NoticeBanner
+        notice={loadError ? { type: 'error', text: loadError } : null}
+        onDismiss={() => setLoadError('')}
+      />
 
       <div className="mp-panel overflow-hidden">
         <div className="flex flex-col gap-3 border-b border-slate-200 p-4 lg:flex-row lg:items-center lg:justify-between">

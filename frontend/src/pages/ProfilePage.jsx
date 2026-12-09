@@ -2,30 +2,52 @@ import { useState } from 'react';
 import axiosClient from '../api/axiosClient';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 
 export function ProfilePage() {
   const { user, setUser } = useAuth();
-  const [name, setName] = useState(user?.name || '');
+
+  if (!user) {
+    return (
+      <div className="mp-settings-wrap" aria-busy="true" aria-label="Loading profile">
+        <div className="space-y-2">
+          <div className="h-6 w-44 rounded bg-slate-200 animate-pulse" />
+          <div className="h-4 w-72 rounded bg-slate-200 animate-pulse" />
+        </div>
+        <div className="mp-settings-sheet p-6 space-y-4">
+          <div className="h-16 w-full rounded bg-slate-100 animate-pulse" />
+          <div className="h-24 w-full rounded bg-slate-100 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  return <ProfileForm key={user.id} user={user} setUser={setUser} />;
+}
+
+function ProfileForm({ user, setUser }) {
+  const { showToast } = useToast();
+  const [name, setName] = useState(user.name || '');
   const [profileSaving, setProfileSaving] = useState(false);
-  const [profileNotice, setProfileNotice] = useState(null);
+  const [profileError, setProfileError] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordSaving, setPasswordSaving] = useState(false);
-  const [passwordNotice, setPasswordNotice] = useState(null);
+  const [passwordError, setPasswordError] = useState('');
 
   const handleProfileSave = async (e) => {
     e.preventDefault();
-    setProfileNotice(null);
+    setProfileError('');
     setProfileSaving(true);
 
     try {
       const res = await axiosClient.patch('/auth/me', { name: name.trim() });
       setUser(res.data.user);
-      setProfileNotice({ type: 'success', text: 'Display name saved.' });
+      showToast({ type: 'success', text: 'Display name saved.' });
     } catch (err) {
-      setProfileNotice({ type: 'error', text: err.message || 'Unable to update profile' });
+      setProfileError(err.message || 'Unable to update profile');
     } finally {
       setProfileSaving(false);
     }
@@ -33,10 +55,10 @@ export function ProfilePage() {
 
   const handlePasswordChange = async (e) => {
     e.preventDefault();
-    setPasswordNotice(null);
+    setPasswordError('');
 
     if (newPassword !== confirmPassword) {
-      setPasswordNotice({ type: 'error', text: 'New passwords do not match.' });
+      setPasswordError('New passwords do not match.');
       return;
     }
 
@@ -46,9 +68,9 @@ export function ProfilePage() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      setPasswordNotice({ type: 'success', text: 'Password updated.' });
+      showToast({ type: 'success', text: 'Password updated.' });
     } catch (err) {
-      setPasswordNotice({ type: 'error', text: err.message || 'Unable to update password' });
+      setPasswordError(err.message || 'Unable to update password');
     } finally {
       setPasswordSaving(false);
     }
@@ -98,8 +120,8 @@ export function ProfilePage() {
           </div>
           <div>
             <NoticeBanner
-              notice={profileNotice}
-              onDismiss={() => setProfileNotice(null)}
+              notice={profileError ? { type: 'error', text: profileError } : null}
+              onDismiss={() => setProfileError('')}
               className="mb-4"
             />
             <form onSubmit={handleProfileSave} className="space-y-4">
@@ -134,8 +156,8 @@ export function ProfilePage() {
           </div>
           <div>
             <NoticeBanner
-              notice={passwordNotice}
-              onDismiss={() => setPasswordNotice(null)}
+              notice={passwordError ? { type: 'error', text: passwordError } : null}
+              onDismiss={() => setPasswordError('')}
               className="mb-4"
             />
             <form onSubmit={handlePasswordChange} className="space-y-4">
