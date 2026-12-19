@@ -16,11 +16,13 @@ const campaignRoutes = require('./routes/campaign.routes');
 const taskRoutes = require('./routes/task.routes');
 const notificationRoutes = require('./routes/notification.routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
+const { createRequestTimer } = require('./utils/latencyLogger');
 
 const app = express();
 
 const allowedOrigins = getAllowedOrigins({ includeDemoSite: true });
 
+app.use(createRequestTimer());
 app.use(helmet());
 app.use(
   cors({

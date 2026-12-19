@@ -3,6 +3,7 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { sanitizeUser } = require('../utils/userSerializer');
+const { traceSpan } = require('../utils/latencyLogger');
 
 const SALT_ROUNDS = 12;
 const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
@@ -26,7 +27,9 @@ const register = async ({ name, email, password }) => {
     throw new AppError('Email already registered', 409);
   }
 
-  const passwordHash = await bcrypt.hash(rawPassword, SALT_ROUNDS);
+  const passwordHash = await traceSpan('auth.bcryptHash', () =>
+    bcrypt.hash(rawPassword, SALT_ROUNDS)
+  );
   const user = await User.create({
     name: trimmedName,
     email: normalizedEmail,
@@ -51,7 +54,9 @@ const login = async ({ email, password }) => {
     throw new AppError('Invalid email or password', 401);
   }
 
-  const passwordMatches = await bcrypt.compare(rawPassword, user.passwordHash);
+  const passwordMatches = await traceSpan('auth.bcryptCompare', () =>
+    bcrypt.compare(rawPassword, user.passwordHash)
+  );
   if (!passwordMatches) {
     throw new AppError('Invalid email or password', 401);
   }
@@ -120,12 +125,14 @@ const changePassword = async (userId, { currentPassword, newPassword }) => {
     throw new AppError('User not found', 404);
   }
 
-  const matches = await bcrypt.compare(current, user.passwordHash);
+  const matches = await traceSpan('auth.bcryptCompare', () =>
+    bcrypt.compare(current, user.passwordHash)
+  );
   if (!matches) {
     throw new AppError('Current password is incorrect', 401);
   }
 
-  user.passwordHash = await bcrypt.hash(nextPwd, SALT_ROUNDS);
+  user.passwordHash = await traceSpan('auth.bcryptHash', () => bcrypt.hash(nextPwd, SALT_ROUNDS));
   await user.save();
 };
 

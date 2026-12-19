@@ -1,8 +1,10 @@
 const Task = require('../models/Task');
 const rules = require('../config/rules');
 const notificationService = require('../services/notification.service');
+const { logEvent, nowNs, elapsedMs, roundMs } = require('../utils/latencyLogger');
 
 const processDueSoonTasks = async () => {
+  const start = nowNs();
   const now = new Date();
   const cutoff = new Date(now.getTime() + rules.taskDueSoonHours * 60 * 60 * 1000);
 
@@ -24,6 +26,19 @@ const processDueSoonTasks = async () => {
       notifiedCount += 1;
     }
   }
+
+  const ms = roundMs(elapsedMs(start));
+  if (
+    rules.latency.enabled &&
+    (ms >= rules.latency.slowRequestMs || notifiedCount > 0 || dueTasks.length > 0)
+  ) {
+    logEvent(ms >= rules.latency.slowRequestMs ? 'warn' : 'info', 'job.taskDueSoon', {
+      ms,
+      dueCount: dueTasks.length,
+      notifiedCount,
+    });
+  }
+
   return notifiedCount;
 };
 

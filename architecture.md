@@ -1,6 +1,6 @@
 # MarketPulse: Architecture
 
-Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-25`).
+Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-26`).
 
 ## 1. High-Level Architecture
 Three-layer MERN application:
@@ -117,6 +117,19 @@ Single `axiosClient.js` instance handling JWT header injection and centralized e
 
 ### AD-24 & AD-25: API contract & module delivery
 Every route, envelope, and permission matches [docs/api-contract.md](docs/api-contract.md) and [docs/MarketPulse.postman_collection.json](docs/MarketPulse.postman_collection.json).
+
+### AD-26: Toggleable latency observability (production diagnostics)
+Backend latency profiling lives in `backend/utils/latencyLogger.js` with thresholds configured in `backend/config/rules.js` and environment variables. It leaves API response bodies unchanged and logs no query values, tokens, emails, or PII.
+
+- **Instrumented layers:** HTTP request middleware (`app.js`), Mongoose ops (`Query.exec`, `Aggregate.exec`, `Model.save`, `Model.insertMany` via `config/db.js`), `protect` auth middleware (`auth` span), `bcryptjs` (`auth.bcryptHash`, `auth.bcryptCompare`), intent scoring (`scoring.queueWait`, `scoring.calc`), MongoDB connection (`db.connect` / `db.connect.error`), and `taskDueSoon.job.js` (`job.taskDueSoon`).
+- **Response headers (when enabled):** `X-Request-Id` and `Server-Timing: total;dur=..., db;dur=..., app;dur=...`.
+- **Log events (single-line JSON):** `http.request`, `http.request.slow`, `http.request.aborted`, `db.query.slow`, `db.connect`, `db.connect.error`, `job.taskDueSoon`.
+- **On/off controls (restart/redeploy after changing env vars):**
+  - `LATENCY_LOGS_ENABLED` (default `true`): master switch. Set `false` to turn off all latency logs, `Server-Timing` / `X-Request-Id` headers, `AsyncLocalStorage` context, and Mongoose timing overhead.
+  - `LOG_ALL_REQUESTS` (default `true` outside `NODE_ENV=test`): set `false` to keep slow/aborted/DB warnings active while suppressing normal `http.request` info logs.
+  - `SLOW_REQUEST_MS` (default `500`): threshold for `http.request.slow` and slow `job.taskDueSoon` warnings.
+  - `SLOW_DB_QUERY_MS` (default `100`): threshold for `db.query.slow` warnings.
+- **Verification:** `backend/tests/latencyLogger.test.js` covers slow/normal HTTP logs, Mongoose instrumentation, and `enabled: false` disabling.
 
 ## 6. Resolved Design Items
 All open items from initial planning are resolved:

@@ -29,4 +29,13 @@ module.exports = {
   repeatVisitThreshold: toPositiveInt(process.env.REPEAT_VISIT_THRESHOLD, 3),
   sessionTimeoutMinutes: toPositiveInt(process.env.SESSION_TIMEOUT_MINUTES, 30),
   taskDueSoonHours: toPositiveInt(process.env.TASK_DUE_SOON_HOURS, 24),
+  latency: {
+    enabled: process.env.LATENCY_LOGS_ENABLED !== 'false',
+    slowRequestMs: toPositiveInt(process.env.SLOW_REQUEST_MS, 500),
+    slowDbQueryMs: toPositiveInt(process.env.SLOW_DB_QUERY_MS, 100),
+    logAllRequests:
+      process.env.LOG_ALL_REQUESTS !== undefined
+        ? process.env.LOG_ALL_REQUESTS === 'true'
+        : process.env.NODE_ENV !== 'test',
+  },
 };
