@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Columns3, LayoutList, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
@@ -8,7 +8,38 @@ import { LeadsTable } from '../components/LeadsTable';
 import { LeadFormModal } from '../components/LeadFormModal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { formatCurrency } from '../utils/formatCurrency';
-import { LEAD_STAGES } from '../utils/leadMeta';
+import { LEAD_STAGES, TERMINAL_STAGES } from '../utils/leadMeta';
+
+const adjustStageSummary = (summary, fromStage, toStage, value) => {
+  if (fromStage === toStage) return summary;
+  const dealValue = Number(value) || 0;
+  return summary.map((row) => {
+    if (row.stage === fromStage) {
+      return {
+        ...row,
+        count: Math.max(0, (Number(row.count) || 0) - 1),
+        value: Math.max(0, (Number(row.value) || 0) - dealValue),
+      };
+    }
+    if (row.stage === toStage) {
+      return {
+        ...row,
+        count: (Number(row.count) || 0) + 1,
+        value: (Number(row.value) || 0) + dealValue,
+      };
+    }
+    return row;
+  });
+};
+
+const adjustOpenPipelineValue = (currentValue, fromStage, toStage, value) => {
+  const dealValue = Number(value) || 0;
+  const fromOpen = !TERMINAL_STAGES.includes(fromStage);
+  const toOpen = !TERMINAL_STAGES.includes(toStage);
+  if (fromOpen && !toOpen) return Math.max(0, currentValue - dealValue);
+  if (!fromOpen && toOpen) return currentValue + dealValue;
+  return currentValue;
+};
 
 export function LeadsPage() {
   const { user } = useAuth();
@@ -27,8 +58,26 @@ export function LeadsPage() {
   const [loadError, setLoadError] = useState('');
   const [modalOpen, setModalOpen] = useState(false);
 
+  const fetchSeqRef = useRef(0);
+  const fetchAbortRef = useRef(null);
+  const leadQueuesRef = useRef(new Map());
+  const leadStateRef = useRef(new Map());
+
+  const applyStageDelta = useCallback((fromStage, toStage, value) => {
+    if (fromStage === toStage) return;
+    setStageSummary((prev) => adjustStageSummary(prev, fromStage, toStage, value));
+    setOpenPipelineValue((prev) => adjustOpenPipelineValue(prev, fromStage, toStage, value));
+  }, []);
+
   const fetchLeads = useCallback(
     async (page = 1) => {
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+      const reqSeq = ++fetchSeqRef.current;
+
       setLoading(true);
       setLoadError('');
       const [sortBy, order] = sortOption.split(':');
@@ -42,15 +91,48 @@ export function LeadsPage() {
         if (search.trim()) params.search = search.trim();
         if (stageFilter && viewMode === 'table') params.stage = stageFilter;
 
-        const res = await axiosClient.get('/leads', { params });
-        setLeads(res.data.leads || []);
-        setStageSummary(res.data.stageSummary || []);
-        setOpenPipelineValue(res.data.openPipelineValue || 0);
+        const res = await axiosClient.get('/leads', { params, signal: controller.signal });
+        if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
+
+        let nextLeads = res.data.leads || [];
+        let nextSummary = res.data.stageSummary || [];
+        let nextPipelineValue = res.data.openPipelineValue || 0;
+
+        if (leadStateRef.current.size > 0) {
+          nextLeads = nextLeads.map((item) => {
+            const pending = leadStateRef.current.get(item.id);
+            if (!pending || item.stage === pending.displayedStage) return item;
+            const itemValue = Number(pending.estimatedValue ?? item.estimatedValue) || 0;
+            nextSummary = adjustStageSummary(
+              nextSummary,
+              item.stage,
+              pending.displayedStage,
+              itemValue
+            );
+            nextPipelineValue = adjustOpenPipelineValue(
+              nextPipelineValue,
+              item.stage,
+              pending.displayedStage,
+              itemValue
+            );
+            return { ...item, stage: pending.displayedStage };
+          });
+        }
+
+        setLeads(nextLeads);
+        setStageSummary(nextSummary);
+        setOpenPipelineValue(nextPipelineValue);
         setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
       } catch (err) {
+        if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
         setLoadError(err.message || 'Unable to load leads');
       } finally {
-        setLoading(false);
+        if (reqSeq === fetchSeqRef.current) {
+          setLoading(false);
+          if (fetchAbortRef.current === controller) {
+            fetchAbortRef.current = null;
+          }
+        }
       }
     },
     [viewMode, search, stageFilter, sortOption]
@@ -60,44 +142,110 @@ export function LeadsPage() {
     const timer = setTimeout(() => {
       fetchLeads(1);
     }, 200);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      if (fetchAbortRef.current) {
+        fetchAbortRef.current.abort();
+        fetchAbortRef.current = null;
+      }
+    };
   }, [fetchLeads]);
 
-  const handleStageMove = async (lead, targetStage) => {
-    if (!lead || !targetStage || lead.stage === targetStage) return;
-    const previousLeads = leads;
-    const previousSummary = stageSummary;
+  const handleStageMove = (lead, targetStage) => {
+    if (!lead || !targetStage) return;
+
+    const entry = leadStateRef.current.get(lead.id);
+    const fromStage = entry ? entry.displayedStage : lead.stage;
+    if (fromStage === targetStage) return;
+
+    const confirmedStage = entry ? entry.confirmedStage : lead.stage;
+    const estimatedValue = Number(entry?.estimatedValue ?? lead.estimatedValue) || 0;
+    const seq = (entry?.seq || 0) + 1;
+    const pendingCount = (entry?.pendingCount || 0) + 1;
+
+    leadStateRef.current.set(lead.id, {
+      confirmedStage,
+      displayedStage: targetStage,
+      estimatedValue,
+      seq,
+      pendingCount,
+    });
+
     setLeads((prev) =>
       prev.map((item) => (item.id === lead.id ? { ...item, stage: targetStage } : item))
     );
-    setStageSummary((prev) =>
-      prev.map((row) => {
-        if (row.stage === lead.stage) {
-          return {
-            ...row,
-            count: Math.max(0, (Number(row.count) || 0) - 1),
-            value: Math.max(0, (Number(row.value) || 0) - (Number(lead.estimatedValue) || 0)),
-          };
+    applyStageDelta(fromStage, targetStage, estimatedValue);
+
+    const runMutation = async () => {
+      try {
+        const res = await axiosClient.patch(`/leads/${lead.id}`, { stage: targetStage });
+        const updatedLead = res.data?.lead;
+        const current = leadStateRef.current.get(lead.id);
+        const nextConfirmed = updatedLead?.stage || targetStage;
+        const nextValue =
+          updatedLead?.estimatedValue !== undefined
+            ? Number(updatedLead.estimatedValue) || 0
+            : estimatedValue;
+
+        if (current && current.seq === seq) {
+          const nextPending = Math.max(0, current.pendingCount - 1);
+          if (nextPending === 0) {
+            leadStateRef.current.delete(lead.id);
+          } else {
+            leadStateRef.current.set(lead.id, {
+              ...current,
+              confirmedStage: nextConfirmed,
+              displayedStage: nextConfirmed,
+              estimatedValue: nextValue,
+              pendingCount: nextPending,
+            });
+          }
+
+          if (updatedLead) {
+            setLeads((prev) => prev.map((item) => (item.id === lead.id ? updatedLead : item)));
+            if (updatedLead.stage !== targetStage) {
+              applyStageDelta(targetStage, updatedLead.stage, estimatedValue);
+            }
+          }
+
+          showToast({ type: 'success', text: `Moved "${lead.title}" to ${nextConfirmed}.` });
+        } else if (current) {
+          leadStateRef.current.set(lead.id, {
+            ...current,
+            confirmedStage: nextConfirmed,
+            estimatedValue: nextValue,
+            pendingCount: Math.max(0, current.pendingCount - 1),
+          });
         }
-        if (row.stage === targetStage) {
-          return {
-            ...row,
-            count: (Number(row.count) || 0) + 1,
-            value: (Number(row.value) || 0) + (Number(lead.estimatedValue) || 0),
-          };
+      } catch (err) {
+        const current = leadStateRef.current.get(lead.id);
+        if (current && current.seq === seq) {
+          const rollbackStage = current.confirmedStage;
+          const rollbackFrom = current.displayedStage;
+          const rollbackValue = current.estimatedValue;
+          leadStateRef.current.delete(lead.id);
+
+          setLeads((prev) =>
+            prev.map((item) => (item.id === lead.id ? { ...item, stage: rollbackStage } : item))
+          );
+          applyStageDelta(rollbackFrom, rollbackStage, rollbackValue);
+          showToast({ type: 'error', text: err.message || 'Unable to update stage' });
+        } else if (current) {
+          leadStateRef.current.set(lead.id, {
+            ...current,
+            pendingCount: Math.max(0, current.pendingCount - 1),
+          });
         }
-        return row;
-      })
-    );
-    try {
-      await axiosClient.patch(`/leads/${lead.id}`, { stage: targetStage });
-      showToast({ type: 'success', text: `Moved "${lead.title}" to ${targetStage}.` });
-      fetchLeads(pagination.page);
-    } catch (err) {
-      setLeads(previousLeads);
-      setStageSummary(previousSummary);
-      showToast({ type: 'error', text: err.message || 'Unable to update stage' });
-    }
+      }
+    };
+
+    const nextTask = (leadQueuesRef.current.get(lead.id) || Promise.resolve()).then(runMutation);
+    leadQueuesRef.current.set(lead.id, nextTask);
+    nextTask.finally(() => {
+      if (leadQueuesRef.current.get(lead.id) === nextTask) {
+        leadQueuesRef.current.delete(lead.id);
+      }
+    });
   };
 
   return (
