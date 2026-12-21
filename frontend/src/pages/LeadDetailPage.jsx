@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { LeadFormModal } from '../components/LeadFormModal';
@@ -16,43 +18,48 @@ export function LeadDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canEdit = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
   const canDelete = ['Admin', 'Sales Manager'].includes(user?.role);
 
-  const [lead, setLead] = useState(null);
-  const [notes, setNotes] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [updatingStage, setUpdatingStage] = useState(false);
-  const [loadError, setLoadError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchLeadDetail = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const res = await axiosClient.get(`/leads/${id}`);
-      setLead(res.data.lead);
-      setNotes(res.data.notes || []);
-    } catch (err) {
-      setLoadError(err.message || 'Unable to load lead');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const {
+    data,
+    isLoading,
+    error: queryError,
+  } = useQuery({
+    queryKey: queryKeys.leads.detail(id),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get(`/leads/${id}`, { signal });
+      return {
+        lead: res.data.lead,
+        notes: res.data.notes || [],
+      };
+    },
+    enabled: Boolean(id),
+    staleTime: CACHE_TIMES.DYNAMIC_MS,
+  });
 
-  useEffect(() => {
-    fetchLeadDetail();
-  }, [fetchLeadDetail]);
+  const lead = data?.lead || null;
+  const notes = data?.notes || [];
+  const loadError = queryError?.message || '';
 
   const handleStageChange = async (nextStage) => {
     if (!lead || nextStage === lead.stage) return;
     setUpdatingStage(true);
     try {
       const res = await axiosClient.patch(`/leads/${lead.id}`, { stage: nextStage });
-      setLead(res.data.lead);
+      queryClient.setQueryData(queryKeys.leads.detail(id), (prev) =>
+        prev ? { ...prev, lead: res.data.lead } : { lead: res.data.lead, notes: [] }
+      );
       showToast({ type: 'success', text: `Stage updated to ${nextStage}.` });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to update stage' });
     } finally {
@@ -65,6 +72,10 @@ export function LeadDetailPage() {
     setDeleting(true);
     try {
       await axiosClient.delete(`/leads/${lead.id}`);
+      queryClient.removeQueries({ queryKey: queryKeys.leads.detail(id) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
       showToast({ type: 'success', text: `Deleted "${lead.title}".` });
       navigate('/leads', { replace: true });
     } catch (err) {
@@ -75,7 +86,7 @@ export function LeadDetailPage() {
     }
   };
 
-  if (loading) {
+  if (isLoading) {
     return (
       <div className="space-y-4" aria-hidden="true">
         <div className="h-5 w-32 rounded bg-slate-200 animate-pulse" />
@@ -261,8 +272,13 @@ export function LeadDetailPage() {
         initialLead={lead}
         onClose={() => setEditOpen(false)}
         onSaved={(updated) => {
-          setLead(updated);
+          queryClient.setQueryData(queryKeys.leads.detail(id), (prev) =>
+            prev ? { ...prev, lead: updated } : { lead: updated, notes: [] }
+          );
           showToast({ type: 'success', text: `Updated "${updated.title}".` });
+          queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 

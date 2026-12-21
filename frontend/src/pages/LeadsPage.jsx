@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Columns3, LayoutList, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { LeadsBoard } from '../components/LeadsBoard';
@@ -9,6 +11,8 @@ import { LeadFormModal } from '../components/LeadFormModal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { formatCurrency } from '../utils/formatCurrency';
 import { LEAD_STAGES, TERMINAL_STAGES } from '../utils/leadMeta';
+
+const DEFAULT_PAGINATION = { total: 0, page: 1, limit: 15, pages: 1 };
 
 const adjustStageSummary = (summary, fromStage, toStage, value) => {
   if (fromStage === toStage) return summary;
@@ -44,112 +48,99 @@ const adjustOpenPipelineValue = (currentValue, fromStage, toStage, value) => {
 export function LeadsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canCreateOrMove = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
 
   const [viewMode, setViewMode] = useState('board');
-  const [leads, setLeads] = useState([]);
-  const [stageSummary, setStageSummary] = useState([]);
-  const [openPipelineValue, setOpenPipelineValue] = useState(0);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [stageFilter, setStageFilter] = useState('');
   const [sortOption, setSortOption] = useState('createdAt:desc');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
 
-  const fetchSeqRef = useRef(0);
-  const fetchAbortRef = useRef(null);
+  const prevDebouncedSearchRef = useRef('');
   const leadQueuesRef = useRef(new Map());
   const leadStateRef = useRef(new Map());
 
-  const applyStageDelta = useCallback((fromStage, toStage, value) => {
-    if (fromStage === toStage) return;
-    setStageSummary((prev) => adjustStageSummary(prev, fromStage, toStage, value));
-    setOpenPipelineValue((prev) => adjustOpenPipelineValue(prev, fromStage, toStage, value));
-  }, []);
-
-  const fetchLeads = useCallback(
-    async (page = 1) => {
-      if (fetchAbortRef.current) {
-        fetchAbortRef.current.abort();
-      }
-      const controller = new AbortController();
-      fetchAbortRef.current = controller;
-      const reqSeq = ++fetchSeqRef.current;
-
-      setLoading(true);
-      setLoadError('');
-      const [sortBy, order] = sortOption.split(':');
-      try {
-        const params = {
-          page: viewMode === 'board' ? 1 : page,
-          limit: viewMode === 'board' ? 100 : 15,
-          sortBy,
-          order,
-        };
-        if (search.trim()) params.search = search.trim();
-        if (stageFilter && viewMode === 'table') params.stage = stageFilter;
-
-        const res = await axiosClient.get('/leads', { params, signal: controller.signal });
-        if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
-
-        let nextLeads = res.data.leads || [];
-        let nextSummary = res.data.stageSummary || [];
-        let nextPipelineValue = res.data.openPipelineValue || 0;
-
-        if (leadStateRef.current.size > 0) {
-          nextLeads = nextLeads.map((item) => {
-            const pending = leadStateRef.current.get(item.id);
-            if (!pending || item.stage === pending.displayedStage) return item;
-            const itemValue = Number(pending.estimatedValue ?? item.estimatedValue) || 0;
-            nextSummary = adjustStageSummary(
-              nextSummary,
-              item.stage,
-              pending.displayedStage,
-              itemValue
-            );
-            nextPipelineValue = adjustOpenPipelineValue(
-              nextPipelineValue,
-              item.stage,
-              pending.displayedStage,
-              itemValue
-            );
-            return { ...item, stage: pending.displayedStage };
-          });
-        }
-
-        setLeads(nextLeads);
-        setStageSummary(nextSummary);
-        setOpenPipelineValue(nextPipelineValue);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
-      } catch (err) {
-        if (controller.signal.aborted || reqSeq !== fetchSeqRef.current) return;
-        setLoadError(err.message || 'Unable to load leads');
-      } finally {
-        if (reqSeq === fetchSeqRef.current) {
-          setLoading(false);
-          if (fetchAbortRef.current === controller) {
-            fetchAbortRef.current = null;
-          }
-        }
-      }
-    },
-    [viewMode, search, stageFilter, sortOption]
-  );
-
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchLeads(1);
-    }, 200);
-    return () => {
-      clearTimeout(timer);
-      if (fetchAbortRef.current) {
-        fetchAbortRef.current.abort();
-        fetchAbortRef.current = null;
+      const nextSearch = search.trim();
+      if (prevDebouncedSearchRef.current !== nextSearch) {
+        prevDebouncedSearchRef.current = nextSearch;
+        setDebouncedSearch(nextSearch);
+        setPage(1);
       }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  const queryParams = useMemo(() => {
+    const [sortBy, order] = sortOption.split(':');
+    const params = {
+      page: viewMode === 'board' ? 1 : page,
+      limit: viewMode === 'board' ? 100 : 15,
+      sortBy,
+      order,
     };
-  }, [fetchLeads]);
+    if (debouncedSearch) params.search = debouncedSearch;
+    if (stageFilter && viewMode === 'table') params.stage = stageFilter;
+    return params;
+  }, [viewMode, page, sortOption, debouncedSearch, stageFilter]);
+
+  const activeQueryKey = useMemo(() => queryKeys.leads.list(queryParams), [queryParams]);
+
+  const {
+    data,
+    isLoading,
+    error: queryError,
+  } = useQuery({
+    queryKey: activeQueryKey,
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/leads', { params: queryParams, signal });
+      let nextLeads = res.data.leads || [];
+      let nextSummary = res.data.stageSummary || [];
+      let nextPipelineValue = res.data.openPipelineValue || 0;
+
+      if (leadStateRef.current.size > 0) {
+        nextLeads = nextLeads.map((item) => {
+          const pending = leadStateRef.current.get(item.id);
+          if (!pending || item.stage === pending.displayedStage) return item;
+          const itemValue = Number(pending.estimatedValue ?? item.estimatedValue) || 0;
+          nextSummary = adjustStageSummary(
+            nextSummary,
+            item.stage,
+            pending.displayedStage,
+            itemValue
+          );
+          nextPipelineValue = adjustOpenPipelineValue(
+            nextPipelineValue,
+            item.stage,
+            pending.displayedStage,
+            itemValue
+          );
+          return { ...item, stage: pending.displayedStage };
+        });
+      }
+
+      return {
+        leads: nextLeads,
+        stageSummary: nextSummary,
+        openPipelineValue: nextPipelineValue,
+        pagination: res.data.pagination || DEFAULT_PAGINATION,
+      };
+    },
+    staleTime: CACHE_TIMES.DYNAMIC_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const leads = data?.leads || [];
+  const stageSummary = data?.stageSummary || [];
+  const openPipelineValue = data?.openPipelineValue || 0;
+  const pagination = data?.pagination || DEFAULT_PAGINATION;
+  const loadError =
+    queryError && queryError !== dismissedError ? queryError.message || 'Unable to load leads' : '';
 
   const handleStageMove = (lead, targetStage) => {
     if (!lead || !targetStage) return;
@@ -158,6 +149,7 @@ export function LeadsPage() {
     const fromStage = entry ? entry.displayedStage : lead.stage;
     if (fromStage === targetStage) return;
 
+    const targetQueryKey = activeQueryKey;
     const confirmedStage = entry ? entry.confirmedStage : lead.stage;
     const estimatedValue = Number(entry?.estimatedValue ?? lead.estimatedValue) || 0;
     const seq = (entry?.seq || 0) + 1;
@@ -171,10 +163,22 @@ export function LeadsPage() {
       pendingCount,
     });
 
-    setLeads((prev) =>
-      prev.map((item) => (item.id === lead.id ? { ...item, stage: targetStage } : item))
-    );
-    applyStageDelta(fromStage, targetStage, estimatedValue);
+    queryClient.setQueryData(targetQueryKey, (prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        leads: prev.leads.map((item) =>
+          item.id === lead.id ? { ...item, stage: targetStage } : item
+        ),
+        stageSummary: adjustStageSummary(prev.stageSummary, fromStage, targetStage, estimatedValue),
+        openPipelineValue: adjustOpenPipelineValue(
+          prev.openPipelineValue,
+          fromStage,
+          targetStage,
+          estimatedValue
+        ),
+      };
+    });
 
     const runMutation = async () => {
       try {
@@ -202,10 +206,39 @@ export function LeadsPage() {
           }
 
           if (updatedLead) {
-            setLeads((prev) => prev.map((item) => (item.id === lead.id ? updatedLead : item)));
-            if (updatedLead.stage !== targetStage) {
-              applyStageDelta(targetStage, updatedLead.stage, estimatedValue);
-            }
+            queryClient.setQueryData(targetQueryKey, (prev) => {
+              if (!prev) return prev;
+              const nextLeads = prev.leads.map((item) =>
+                item.id === lead.id ? updatedLead : item
+              );
+              if (updatedLead.stage !== targetStage) {
+                return {
+                  ...prev,
+                  leads: nextLeads,
+                  stageSummary: adjustStageSummary(
+                    prev.stageSummary,
+                    targetStage,
+                    updatedLead.stage,
+                    estimatedValue
+                  ),
+                  openPipelineValue: adjustOpenPipelineValue(
+                    prev.openPipelineValue,
+                    targetStage,
+                    updatedLead.stage,
+                    estimatedValue
+                  ),
+                };
+              }
+              return { ...prev, leads: nextLeads };
+            });
+
+            queryClient.setQueryData(queryKeys.leads.detail(lead.id), (prev) =>
+              prev ? { ...prev, lead: updatedLead } : prev
+            );
+          }
+
+          if (TERMINAL_STAGES.includes(confirmedStage) || TERMINAL_STAGES.includes(nextConfirmed)) {
+            queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
           }
 
           showToast({ type: 'success', text: `Moved "${lead.title}" to ${nextConfirmed}.` });
@@ -225,10 +258,27 @@ export function LeadsPage() {
           const rollbackValue = current.estimatedValue;
           leadStateRef.current.delete(lead.id);
 
-          setLeads((prev) =>
-            prev.map((item) => (item.id === lead.id ? { ...item, stage: rollbackStage } : item))
-          );
-          applyStageDelta(rollbackFrom, rollbackStage, rollbackValue);
+          queryClient.setQueryData(targetQueryKey, (prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              leads: prev.leads.map((item) =>
+                item.id === lead.id ? { ...item, stage: rollbackStage } : item
+              ),
+              stageSummary: adjustStageSummary(
+                prev.stageSummary,
+                rollbackFrom,
+                rollbackStage,
+                rollbackValue
+              ),
+              openPipelineValue: adjustOpenPipelineValue(
+                prev.openPipelineValue,
+                rollbackFrom,
+                rollbackStage,
+                rollbackValue
+              ),
+            };
+          });
           showToast({ type: 'error', text: err.message || 'Unable to update stage' });
         } else if (current) {
           leadStateRef.current.set(lead.id, {
@@ -272,7 +322,10 @@ export function LeadsPage() {
             <button
               type="button"
               aria-pressed={viewMode === 'board'}
-              onClick={() => setViewMode('board')}
+              onClick={() => {
+                setViewMode('board');
+                setPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'board'
                   ? 'bg-blue-700 text-white'
@@ -285,7 +338,10 @@ export function LeadsPage() {
             <button
               type="button"
               aria-pressed={viewMode === 'table'}
-              onClick={() => setViewMode('table')}
+              onClick={() => {
+                setViewMode('table');
+                setPage(1);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
                 viewMode === 'table'
                   ? 'bg-blue-700 text-white'
@@ -308,7 +364,7 @@ export function LeadsPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(queryError)}
       />
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between mp-panel p-3.5">
@@ -337,7 +393,10 @@ export function LeadsPage() {
             <select
               aria-label="Filter by stage"
               value={stageFilter}
-              onChange={(e) => setStageFilter(e.target.value)}
+              onChange={(e) => {
+                setStageFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               <option value="">All stages</option>
@@ -352,7 +411,10 @@ export function LeadsPage() {
           <select
             aria-label="Sort leads"
             value={sortOption}
-            onChange={(e) => setSortOption(e.target.value)}
+            onChange={(e) => {
+              setSortOption(e.target.value);
+              setPage(1);
+            }}
             className="mp-select py-1.5"
           >
             <option value="createdAt:desc">Newest first</option>
@@ -367,7 +429,7 @@ export function LeadsPage() {
         <LeadsBoard
           leads={leads}
           stageSummary={stageSummary}
-          loading={loading}
+          loading={isLoading}
           canCreateOrMove={canCreateOrMove}
           userRole={user?.role || ''}
           onMoveStage={handleStageMove}
@@ -376,8 +438,8 @@ export function LeadsPage() {
         <LeadsTable
           leads={leads}
           pagination={pagination}
-          loading={loading}
-          onPageChange={(nextPage) => fetchLeads(nextPage)}
+          loading={isLoading}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       )}
 
@@ -386,7 +448,10 @@ export function LeadsPage() {
         onClose={() => setModalOpen(false)}
         onSaved={(lead) => {
           showToast({ type: 'success', text: `Created lead "${lead.title}".` });
-          fetchLeads(1);
+          setPage(1);
+          queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
     </div>

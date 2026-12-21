@@ -1,6 +1,6 @@
 # MarketPulse: Architecture
 
-Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-26`).
+Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-27`).
 
 ## 1. High-Level Architecture
 Three-layer MERN application:
@@ -18,16 +18,16 @@ Database (MongoDB)
 ```
 
 ### Communication
-- **Frontend to backend:** Shared Axios client (`frontend/src/api/axiosClient.js`) attaching `Authorization: Bearer <token>` and normalizing API errors.
+- **Frontend to backend:** Shared Axios client (`frontend/src/api/axiosClient.js`) attaching `Authorization: Bearer <token>` and normalizing API errors, paired with TanStack Query in-memory stale-while-revalidate (SWR) caching (`frontend/src/lib/queryClient.js`).
 - **Demo website to backend:** Unauthenticated CORS-enabled `fetch` tracker (`demo-site/src/tracker/tracker.js`) calling `/api/activities/track` and `/api/activities/identify`.
-- **Real-time notifications:** Socket.IO (`backend/config/socket.js`) authenticates JWT in `handshake.auth.token`, verifies active status, joins room `user:<userId>`, and pushes `notification:new` events persisted in MongoDB.
+- **Real-time notifications & cache invalidation:** Socket.IO (`backend/config/socket.js`) authenticates JWT in `handshake.auth.token`, verifies active status, joins rooms `user:<userId>` and `authenticated`, pushes `notification:new` events persisted in MongoDB, and broadcasts zero-PII `cache:invalidate` signals to keep cached views fresh across clients.
 
 ### External integrations
 None required. Demo company identification matches work email addresses against seeded CRM `Contact` records (`POST /api/activities/identify`).
 
 ## 2. Folder Structure
 - `backend/`: `config/` (`db.js`, `rules.js`, `socket.js`, `cors.js`), `models/`, `controllers/`, `routes/`, `middleware/`, `services/`, `jobs/`, `seed/`, `utils/`, `tests/`, `app.js`, `server.js`.
-- `frontend/`: `src/api/`, `src/components/`, `src/context/`, `src/hooks/`, `src/layouts/`, `src/pages/`, `src/utils/`, `public/_redirects`.
+- `frontend/`: `src/api/`, `src/components/`, `src/context/`, `src/hooks/`, `src/layouts/`, `src/lib/` (`queryClient.js`, `cacheInvalidation.js`), `src/pages/`, `src/utils/`, `public/_redirects`.
 - `demo-site/`: `src/components/`, `src/pages/`, `src/tracker/`, `public/_redirects`.
 - `docs/`: [api-contract.md](docs/api-contract.md) and [MarketPulse.postman_collection.json](docs/MarketPulse.postman_collection.json).
 
@@ -130,6 +130,19 @@ Backend latency profiling lives in `backend/utils/latencyLogger.js` with thresho
   - `SLOW_REQUEST_MS` (default `500`): threshold for `http.request.slow` and slow `job.taskDueSoon` warnings.
   - `SLOW_DB_QUERY_MS` (default `100`): threshold for `db.query.slow` warnings.
 - **Verification:** `backend/tests/latencyLogger.test.js` covers slow/normal HTTP logs, Mongoose instrumentation, and `enabled: false` disabling.
+
+### AD-27: Client-side caching & real-time cache invalidation (TanStack Query + Socket.IO)
+Server state uses TanStack Query as an in-memory SWR cache on the frontend paired with real-time Socket.IO invalidation from backend services.
+
+- **In-memory cache & RBAC safety:** Cache lives strictly in memory (never persisted to `localStorage`/`sessionStorage`) and is cleared completely on logout or `401` responses to prevent cross-user or role-change data leakage.
+- **Tiered `staleTime` policy (`gcTime`: 10 min):**
+  - Static (`teams`, `users`): `5 min`
+  - Catalog (`companies`, `contacts`, `campaigns`): `2 min`
+  - Dynamic (`leads`, `tasks`, `activities`, `overview`, `notes`): `60 s`
+- **Live notifications:** Notifications remain live via dedicated `notification:new` Socket.IO pushes and are never stale-cached or routed through `cache:invalidate`.
+- **Socket.IO `cache:invalidate` protocol:** Authenticated sockets join the shared `authenticated` room alongside `user:<userId>`. After successful DB writes, backend services call `emitCacheInvalidation(resources, { entityId, userIds })` emitting `{ resources, entityId?, timestamp }` with zero PII or entity fields. The frontend batches incoming invalidations with a `150 ms` debounce (`frontend/src/lib/cacheInvalidation.js`).
+- **Optimistic Kanban updates:** `LeadsPage.jsx` applies optimistic in-place drag/stage updates backed by a per-lead FIFO mutation queue with isolated rollback on failure.
+- **Verification:** `backend/tests/cacheInvalidation.test.js` (Socket.IO auth, room targeting, deduplication, zero-PII contract, service emissions) and `frontend/src/lib/cache.test.js`.
 
 ## 6. Resolved Design Items
 All open items from initial planning are resolved:

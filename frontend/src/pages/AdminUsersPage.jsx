@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
 import { useToast } from '../hooks/useToast';
@@ -21,52 +23,60 @@ const STATUS_BADGE = {
 
 export function AdminUsersPage() {
   const { showToast } = useToast();
-  const [users, setUsers] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
+  const queryClient = useQueryClient();
+  const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [roleDrafts, setRoleDrafts] = useState({});
-  const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState(null);
-  const [loadError, setLoadError] = useState('');
-
-  const fetchUsers = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const params = { page, limit: 20 };
-        if (statusFilter) params.status = statusFilter;
-        if (roleFilter) params.role = roleFilter;
-        if (searchInput.trim()) params.search = searchInput.trim();
-
-        const res = await axiosClient.get('/users', { params });
-        const list = res.data.users || [];
-        setUsers(list);
-        setPagination(res.data.pagination || { total: list.length, page: 1, limit: 20, pages: 1 });
-        setRoleDrafts(
-          Object.fromEntries(list.map((u) => [u.id, u.role || 'Sales Representative']))
-        );
-      } catch (err) {
-        setLoadError(err.message || 'Unable to load users');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [statusFilter, roleFilter, searchInput]
-  );
+  const [dismissedError, setDismissedError] = useState(null);
 
   useEffect(() => {
+    if (searchInput === debouncedSearch) return undefined;
     const timer = setTimeout(() => {
-      fetchUsers(1);
+      setDebouncedSearch(searchInput);
+      setPage(1);
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchUsers]);
+  }, [searchInput, debouncedSearch]);
+
+  const queryParams = useMemo(() => {
+    const params = { page, limit: 20 };
+    if (statusFilter) params.status = statusFilter;
+    if (roleFilter) params.role = roleFilter;
+    const trimmed = debouncedSearch.trim();
+    if (trimmed) params.search = trimmed;
+    return params;
+  }, [page, statusFilter, roleFilter, debouncedSearch]);
+
+  const {
+    data,
+    isLoading: loading,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.users.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/users', { params: queryParams, signal });
+      const list = res.data.users || [];
+      return {
+        users: list,
+        pagination: res.data.pagination || { total: list.length, page: 1, limit: 20, pages: 1 },
+      };
+    },
+    staleTime: CACHE_TIMES.STATIC_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const users = data?.users || [];
+  const pagination = data?.pagination || { total: 0, page: 1, limit: 20, pages: 1 };
+  const loadError =
+    error && error !== dismissedError ? error.message || 'Unable to load users' : '';
 
   const handleUpdateUser = async (targetUser, nextStatus) => {
     setSavingId(targetUser.id);
-    const chosenRole = roleDrafts[targetUser.id] || targetUser.role || 'Sales Representative';
+    const chosenRole = roleDrafts[targetUser.id] ?? targetUser.role ?? 'Sales Representative';
 
     try {
       const res = await axiosClient.patch(`/users/${targetUser.id}/approve`, {
@@ -74,7 +84,22 @@ export function AdminUsersPage() {
         status: nextStatus,
       });
       const updated = res.data.user;
-      setUsers((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      queryClient.setQueryData(queryKeys.users.list(queryParams), (old) =>
+        old
+          ? {
+              ...old,
+              users: old.users.map((item) => (item.id === updated.id ? updated : item)),
+            }
+          : old
+      );
+      setRoleDrafts((prev) => {
+        if (!(updated.id in prev)) return prev;
+        const next = { ...prev };
+        delete next[updated.id];
+        return next;
+      });
+      queryClient.invalidateQueries({ queryKey: queryKeys.users.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams.all });
       showToast({
         type: 'success',
         text: `${updated.name} set to ${updated.status} (${updated.role}).`,
@@ -104,7 +129,7 @@ export function AdminUsersPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(error)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -116,7 +141,10 @@ export function AdminUsersPage() {
                 type="button"
                 role="tab"
                 aria-selected={statusFilter === tab.value}
-                onClick={() => setStatusFilter(tab.value)}
+                onClick={() => {
+                  setStatusFilter(tab.value);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   statusFilter === tab.value
                     ? 'bg-blue-700 text-white'
@@ -132,7 +160,10 @@ export function AdminUsersPage() {
             <select
               aria-label="Filter by role"
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               <option value="">All roles</option>
@@ -182,7 +213,7 @@ export function AdminUsersPage() {
               ) : (
                 users.map((item) => {
                   const isBusy = savingId === item.id;
-                  const draftRole = roleDrafts[item.id] || 'Sales Representative';
+                  const draftRole = roleDrafts[item.id] ?? item.role ?? 'Sales Representative';
                   const roleChanged = item.role && draftRole !== item.role;
 
                   return (
@@ -264,7 +295,7 @@ export function AdminUsersPage() {
           pagination={pagination}
           itemLabel="users"
           loading={loading}
-          onPageChange={(nextPage) => fetchUsers(nextPage)}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
     </div>

@@ -1,5 +1,6 @@
 const User = require('../models/User');
 const teamService = require('./team.service');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeUser } = require('../utils/userSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -69,9 +70,11 @@ const approveUser = async (targetUserId, { role, status }) => {
   if (shouldDetachFromTeam) {
     await teamService.clearUserTeam(user._id);
     const updatedUser = await User.findById(user._id).lean();
+    emitCacheInvalidation(['users', 'teams']);
     return sanitizeUser(updatedUser || user);
   }
 
+  emitCacheInvalidation(['users', 'teams']);
   return sanitizeUser(user);
 };
 

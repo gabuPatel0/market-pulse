@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CheckSquare, ListTodo, Pencil, Plus, Search, Square, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
 import { useAssignableUsers } from '../hooks/useAssignableUsers';
 import { useToast } from '../hooks/useToast';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { TaskFormModal } from '../components/TaskFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -33,59 +35,75 @@ const STATUS_LABEL = {
 export function TasksPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canFilterAssignee = ['Admin', 'Sales Manager', 'Marketing Manager'].includes(user?.role);
 
-  const [tasks, setTasks] = useState([]);
   const assignees = useAssignableUsers();
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
+  const [page, setPage] = useState(1);
   const [tab, setTab] = useState('all');
   const [assignedToFilter, setAssignedToFilter] = useState('');
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchTasks = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const params = { page, limit: 20 };
-        if (tab === 'overdue') {
-          params.overdue = 'true';
-        } else if (tab !== 'all') {
-          params.status = tab;
-        }
-        if (assignedToFilter) params.assignedTo = assignedToFilter;
-        if (search.trim()) params.search = search.trim();
-
-        const res = await axiosClient.get('/tasks', { params });
-        setTasks(res.data.tasks || []);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 20, pages: 1 });
-      } catch (err) {
-        setLoadError(err.message || 'Unable to load tasks');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [tab, assignedToFilter, search]
-  );
-
   useEffect(() => {
+    if (search === debouncedSearch) return undefined;
     const timer = setTimeout(() => {
-      fetchTasks(1);
+      setDebouncedSearch(search);
+      setPage(1);
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchTasks]);
+  }, [search, debouncedSearch]);
+
+  const queryParams = useMemo(() => {
+    const params = { page, limit: 20 };
+    if (tab === 'overdue') {
+      params.overdue = 'true';
+    } else if (tab !== 'all') {
+      params.status = tab;
+    }
+    if (assignedToFilter) params.assignedTo = assignedToFilter;
+    const trimmed = debouncedSearch.trim();
+    if (trimmed) params.search = trimmed;
+    return params;
+  }, [page, tab, assignedToFilter, debouncedSearch]);
+
+  const {
+    data,
+    isLoading: loading,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.tasks.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/tasks', { params: queryParams, signal });
+      return {
+        tasks: res.data.tasks || [],
+        pagination: res.data.pagination || { total: 0, page: 1, limit: 20, pages: 1 },
+      };
+    },
+    staleTime: CACHE_TIMES.DYNAMIC_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const tasks = data?.tasks || [];
+  const pagination = data?.pagination || { total: 0, page: 1, limit: 20, pages: 1 };
+  const loadError =
+    error && error !== dismissedError ? error.message || 'Unable to load tasks' : '';
 
   const handleStatusChange = async (task, nextStatus) => {
     try {
       const res = await axiosClient.patch(`/tasks/${task.id}`, { status: nextStatus });
-      setTasks((prev) => prev.map((t) => (t.id === task.id ? res.data.task : t)));
+      const updated = res.data.task;
+      queryClient.setQueryData(queryKeys.tasks.list(queryParams), (old) =>
+        old ? { ...old, tasks: old.tasks.map((t) => (t.id === task.id ? updated : t)) } : old
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to update task status' });
     }
@@ -98,7 +116,8 @@ export function TasksPage() {
       await axiosClient.delete(`/tasks/${deleteTarget.id}`);
       showToast({ type: 'success', text: `Deleted task "${deleteTarget.title}".` });
       setDeleteTarget(null);
-      fetchTasks(pagination.page);
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to delete task' });
     } finally {
@@ -131,7 +150,7 @@ export function TasksPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(error)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -147,7 +166,10 @@ export function TasksPage() {
                 type="button"
                 role="tab"
                 aria-selected={tab === t.key}
-                onClick={() => setTab(t.key)}
+                onClick={() => {
+                  setTab(t.key);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   tab === t.key
                     ? 'bg-blue-700 text-white'
@@ -164,7 +186,10 @@ export function TasksPage() {
               <select
                 aria-label="Filter by assignee"
                 value={assignedToFilter}
-                onChange={(e) => setAssignedToFilter(e.target.value)}
+                onChange={(e) => {
+                  setAssignedToFilter(e.target.value);
+                  setPage(1);
+                }}
                 className="mp-select py-1.5"
               >
                 <option value="">All assignees</option>
@@ -357,7 +382,7 @@ export function TasksPage() {
           pagination={pagination}
           itemLabel="tasks"
           loading={loading}
-          onPageChange={(nextPage) => fetchTasks(nextPage)}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
 
@@ -370,7 +395,8 @@ export function TasksPage() {
             type: 'success',
             text: isEdit ? `Updated "${saved.title}".` : `Created "${saved.title}".`,
           });
-          fetchTasks(pagination.page);
+          queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 

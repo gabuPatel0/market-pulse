@@ -1,6 +1,7 @@
 const Company = require('../models/Company');
 const Contact = require('../models/Contact');
 const Lead = require('../models/Lead');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeContact } = require('../utils/contactSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -98,6 +99,7 @@ const createContact = async ({ company, name, email, phone = '', jobTitle = '' }
   });
 
   const contactObj = typeof contact.toObject === 'function' ? contact.toObject() : contact;
+  emitCacheInvalidation(['contacts', 'companies'], { entityId: contact._id });
   return sanitizeContact({
     ...contactObj,
     company: { _id: companyDoc._id, name: companyDoc.name, archived: companyDoc.archived },
@@ -149,6 +151,7 @@ const updateContact = async (contactId, payload = {}) => {
   await contact.save();
   const companyDoc = await Company.findById(contact.company).lean();
   const contactObj = typeof contact.toObject === 'function' ? contact.toObject() : contact;
+  emitCacheInvalidation(['contacts', 'companies'], { entityId: contact._id });
   return sanitizeContact({
     ...contactObj,
     company: companyDoc
@@ -168,6 +171,7 @@ const deleteContact = async (contactId) => {
   }
 
   await Contact.findByIdAndDelete(contact._id);
+  emitCacheInvalidation(['contacts', 'companies'], { entityId: contact._id });
 };
 
 module.exports = { listContacts, createContact, updateContact, deleteContact };

@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus, Trash2, UsersRound } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { TeamFormModal } from '../components/TeamFormModal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -11,55 +13,57 @@ import { TableSkeleton } from '../components/ui/TablePrimitives';
 export function TeamsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const isAdmin = user?.role === 'Admin';
 
-  const [teams, setTeams] = useState([]);
-  const [managers, setManagers] = useState([]);
-  const [reps, setReps] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
-
+  const [dismissedError, setDismissedError] = useState(null);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTeam, setEditingTeam] = useState(null);
 
   const [confirmDelete, setConfirmDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const loadTeams = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const res = await axiosClient.get('/teams');
-      setTeams(res.data.teams || []);
-    } catch (err) {
-      setLoadError(err.message || 'Unable to load teams');
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const {
+    data: teams = [],
+    isLoading: loading,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.teams.all,
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/teams', { signal });
+      return res.data.teams || [];
+    },
+    staleTime: CACHE_TIMES.STATIC_MS,
+  });
 
-  const loadAssignableUsers = useCallback(async () => {
-    if (!isAdmin) return;
-    try {
-      const [mgrRes, repRes] = await Promise.all([
-        axiosClient.get('/users', {
-          params: { status: 'active', role: 'Sales Manager', limit: 100 },
-        }),
-        axiosClient.get('/users', {
-          params: { status: 'active', role: 'Sales Representative', limit: 100 },
-        }),
-      ]);
-      setManagers(mgrRes.data.users || []);
-      setReps(repRes.data.users || []);
-    } catch {
-      // Modal shows empty options if user fetch fails.
-    }
-  }, [isAdmin]);
+  const { data: managers = [] } = useQuery({
+    queryKey: queryKeys.users.list({ status: 'active', role: 'Sales Manager', limit: 100 }),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/users', {
+        params: { status: 'active', role: 'Sales Manager', limit: 100 },
+        signal,
+      });
+      return res.data.users || [];
+    },
+    enabled: isAdmin,
+    staleTime: CACHE_TIMES.STATIC_MS,
+  });
 
-  useEffect(() => {
-    loadTeams();
-    loadAssignableUsers();
-  }, [loadTeams, loadAssignableUsers]);
+  const { data: reps = [] } = useQuery({
+    queryKey: queryKeys.users.list({ status: 'active', role: 'Sales Representative', limit: 100 }),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/users', {
+        params: { status: 'active', role: 'Sales Representative', limit: 100 },
+        signal,
+      });
+      return res.data.users || [];
+    },
+    enabled: isAdmin,
+    staleTime: CACHE_TIMES.STATIC_MS,
+  });
+
+  const loadError =
+    error && error !== dismissedError ? error.message || 'Unable to load teams' : '';
 
   const openCreateModal = () => {
     setEditingTeam(null);
@@ -73,7 +77,10 @@ export function TeamsPage() {
 
   const handleSaved = async (message) => {
     showToast({ type: 'success', text: message });
-    await Promise.all([loadTeams(), loadAssignableUsers()]);
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: queryKeys.teams.all }),
+      queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
+    ]);
   };
 
   const handleDelete = async () => {
@@ -84,7 +91,10 @@ export function TeamsPage() {
       const deletedName = confirmDelete.name;
       setConfirmDelete(null);
       showToast({ type: 'success', text: `Team "${deletedName}" deleted.` });
-      await Promise.all([loadTeams(), loadAssignableUsers()]);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.teams.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.users.all }),
+      ]);
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to delete team' });
     } finally {
@@ -115,7 +125,7 @@ export function TeamsPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(error)}
       />
 
       <div className="mp-panel overflow-hidden">

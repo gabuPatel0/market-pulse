@@ -1,6 +1,7 @@
 const Activity = require('../models/Activity');
 const Company = require('../models/Company');
 const rules = require('../config/rules');
+const { emitCacheInvalidation } = require('../config/socket');
 const notificationService = require('./notification.service');
 const AppError = require('../utils/AppError');
 const { getIntentTier } = require('../utils/intentTier');
@@ -140,6 +141,8 @@ const calculateCompanyScore = (companyId) => {
           $set: { intentScore, scoreBreakdown },
         });
       }
+
+      emitCacheInvalidation(['companies', 'overview'], { entityId: company._id });
 
       return {
         intentScore,

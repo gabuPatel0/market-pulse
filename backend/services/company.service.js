@@ -2,6 +2,7 @@ const Company = require('../models/Company');
 const Contact = require('../models/Contact');
 const Lead = require('../models/Lead');
 const rules = require('../config/rules');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeContact } = require('../utils/contactSerializer');
 const { getIntentTier, normalizeScoreBreakdown } = require('../utils/intentTier');
@@ -165,6 +166,7 @@ const createCompany = async (payload = {}) => {
     intentScore: 0,
   });
 
+  emitCacheInvalidation(['companies', 'overview'], { entityId: company._id });
   return sanitizeCompany(company);
 };
 
@@ -227,6 +229,7 @@ const updateCompany = async (companyId, payload = {}) => {
     );
   }
 
+  emitCacheInvalidation(['companies', 'overview'], { entityId: company._id });
   return sanitizeCompany(company);
 };
 
@@ -241,6 +244,7 @@ const archiveCompany = async (companyId) => {
 
   company.archived = true;
   await company.save();
+  emitCacheInvalidation(['companies', 'overview'], { entityId: company._id });
   return sanitizeCompany(company);
 };
 

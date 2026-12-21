@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Archive, Building2, Flame, Pencil, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { CompanyFormModal } from '../components/CompanyFormModal';
@@ -25,69 +27,95 @@ const SORT_OPTIONS = [
   { value: 'employeeCount:desc', label: 'Employees (High to Low)' },
   { value: 'createdAt:desc', label: 'Recently added' },
 ];
+const DEFAULT_PAGINATION = { total: 0, page: 1, limit: 15, pages: 1 };
 
 export function CompaniesPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canArchive = ['Admin', 'Sales Manager'].includes(user?.role);
 
-  const [companies, setCompanies] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, pages: 1 });
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [sizeFilter, setSizeFilter] = useState('All');
   const [intentFilter, setIntentFilter] = useState('All');
   const [industryFilter, setIndustryFilter] = useState('');
+  const [debouncedIndustry, setDebouncedIndustry] = useState('');
   const [sortOption, setSortOption] = useState('intentScore:desc');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCompany, setEditingCompany] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archiving, setArchiving] = useState(false);
 
-  const fetchCompanies = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setLoadError('');
-      const [sortBy, order] = sortOption.split(':');
-      try {
-        const params = { page, limit: 15, sortBy, order };
-        if (search.trim()) params.search = search.trim();
-        if (sizeFilter !== 'All') params.size = sizeFilter;
-        if (intentFilter !== 'All' && INTENT_TIERS[intentFilter]) {
-          params.minIntentScore = INTENT_TIERS[intentFilter].min;
-          if (intentFilter !== 'High') {
-            params.maxIntentScore = INTENT_TIERS[intentFilter].max;
-          }
-        }
-        if (industryFilter.trim()) params.industry = industryFilter.trim();
-
-        const res = await axiosClient.get('/companies', { params });
-        setCompanies(res.data.companies || []);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
-      } catch (err) {
-        setLoadError(err.message || 'Unable to load companies');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [search, sizeFilter, intentFilter, industryFilter, sortOption]
-  );
+  const prevDebouncedRef = useRef({ search: '', industry: '' });
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchCompanies(1);
+      const nextSearch = search.trim();
+      const nextIndustry = industryFilter.trim();
+      const changed =
+        prevDebouncedRef.current.search !== nextSearch ||
+        prevDebouncedRef.current.industry !== nextIndustry;
+      if (changed) {
+        prevDebouncedRef.current = { search: nextSearch, industry: nextIndustry };
+        setDebouncedSearch(nextSearch);
+        setDebouncedIndustry(nextIndustry);
+        setPage(1);
+      }
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchCompanies]);
+  }, [search, industryFilter]);
+
+  const queryParams = useMemo(() => {
+    const [sortBy, order] = sortOption.split(':');
+    const params = { page, limit: 15, sortBy, order };
+    if (debouncedSearch) params.search = debouncedSearch;
+    if (sizeFilter !== 'All') params.size = sizeFilter;
+    if (intentFilter !== 'All' && INTENT_TIERS[intentFilter]) {
+      params.minIntentScore = INTENT_TIERS[intentFilter].min;
+      if (intentFilter !== 'High') {
+        params.maxIntentScore = INTENT_TIERS[intentFilter].max;
+      }
+    }
+    if (debouncedIndustry) params.industry = debouncedIndustry;
+    return params;
+  }, [page, sortOption, debouncedSearch, sizeFilter, intentFilter, debouncedIndustry]);
+
+  const {
+    data,
+    isLoading,
+    isPlaceholderData,
+    error: queryError,
+  } = useQuery({
+    queryKey: queryKeys.companies.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/companies', { params: queryParams, signal });
+      return {
+        companies: res.data.companies || [],
+        pagination: res.data.pagination || DEFAULT_PAGINATION,
+      };
+    },
+    staleTime: CACHE_TIMES.CATALOG_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const companies = data?.companies || [];
+  const pagination = data?.pagination || DEFAULT_PAGINATION;
+  const loadError =
+    queryError && queryError !== dismissedError
+      ? queryError.message || 'Unable to load companies'
+      : '';
 
   const handleSaved = (company, isEdit) => {
     showToast({
       type: 'success',
       text: isEdit ? `Updated ${company.name}.` : `Added ${company.name} (${company.size}).`,
     });
-    fetchCompanies(pagination.page);
+    queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+    queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
   };
 
   const handleArchive = async () => {
@@ -97,7 +125,10 @@ export function CompaniesPage() {
       await axiosClient.delete(`/companies/${archiveTarget.id}`);
       showToast({ type: 'success', text: `${archiveTarget.name} archived.` });
       setArchiveTarget(null);
-      fetchCompanies(pagination.page);
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.leads.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to archive company' });
     } finally {
@@ -110,10 +141,14 @@ export function CompaniesPage() {
   );
 
   const clearFilters = () => {
+    prevDebouncedRef.current = { search: '', industry: '' };
     setSearch('');
+    setDebouncedSearch('');
     setSizeFilter('All');
     setIntentFilter('All');
     setIndustryFilter('');
+    setDebouncedIndustry('');
+    setPage(1);
   };
 
   return (
@@ -140,7 +175,7 @@ export function CompaniesPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(queryError)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -156,7 +191,10 @@ export function CompaniesPage() {
                 type="button"
                 role="tab"
                 aria-selected={sizeFilter === tab}
-                onClick={() => setSizeFilter(tab)}
+                onClick={() => {
+                  setSizeFilter(tab);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
                   sizeFilter === tab
                     ? 'bg-blue-700 text-white'
@@ -196,7 +234,10 @@ export function CompaniesPage() {
             <select
               aria-label="Filter by intent tier"
               value={intentFilter}
-              onChange={(e) => setIntentFilter(e.target.value)}
+              onChange={(e) => {
+                setIntentFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               {INTENT_FILTERS.map((opt) => (
@@ -209,7 +250,10 @@ export function CompaniesPage() {
             <select
               aria-label="Sort companies"
               value={sortOption}
-              onChange={(e) => setSortOption(e.target.value)}
+              onChange={(e) => {
+                setSortOption(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               {SORT_OPTIONS.map((opt) => (
@@ -234,7 +278,7 @@ export function CompaniesPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {loading ? (
+              {isLoading ? (
                 <TableSkeleton columns={['w-44', 'w-28', 'w-16', 'w-14', 'w-24', 'w-32']} />
               ) : companies.length === 0 ? (
                 <tr>
@@ -340,8 +384,8 @@ export function CompaniesPage() {
         <PaginationBar
           pagination={pagination}
           itemLabel="companies"
-          loading={loading}
-          onPageChange={(nextPage) => fetchCompanies(nextPage)}
+          loading={isLoading || isPlaceholderData}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
 

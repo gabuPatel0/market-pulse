@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Archive, Megaphone, Pencil, Plus, Search } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { CampaignFormModal } from '../components/CampaignFormModal';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
@@ -14,49 +16,60 @@ import { SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 export function CampaignsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canManage = ['Admin', 'Marketing Manager'].includes(user?.role);
 
-  const [campaigns, setCampaigns] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, pages: 1 });
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [sizeFilter, setSizeFilter] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingCampaign, setEditingCampaign] = useState(null);
   const [archiveTarget, setArchiveTarget] = useState(null);
   const [archiving, setArchiving] = useState(false);
 
-  const fetchCampaigns = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const params = { page, limit: 15 };
-        if (search.trim()) params.search = search.trim();
-        if (statusFilter) params.status = statusFilter;
-        if (sizeFilter) params.targetCompanySize = sizeFilter;
-
-        const res = await axiosClient.get('/campaigns', { params });
-        setCampaigns(res.data.campaigns || []);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
-      } catch (err) {
-        setLoadError(err.message || 'Unable to load campaigns');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [search, statusFilter, sizeFilter]
-  );
-
   useEffect(() => {
+    if (search === debouncedSearch) return undefined;
     const timer = setTimeout(() => {
-      fetchCampaigns(1);
+      setDebouncedSearch(search);
+      setPage(1);
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchCampaigns]);
+  }, [search, debouncedSearch]);
+
+  const queryParams = useMemo(() => {
+    const params = { page, limit: 15 };
+    const trimmed = debouncedSearch.trim();
+    if (trimmed) params.search = trimmed;
+    if (statusFilter) params.status = statusFilter;
+    if (sizeFilter) params.targetCompanySize = sizeFilter;
+    return params;
+  }, [page, debouncedSearch, statusFilter, sizeFilter]);
+
+  const {
+    data,
+    isLoading: loading,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.campaigns.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/campaigns', { params: queryParams, signal });
+      return {
+        campaigns: res.data.campaigns || [],
+        pagination: res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 },
+      };
+    },
+    staleTime: CACHE_TIMES.CATALOG_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const campaigns = data?.campaigns || [];
+  const pagination = data?.pagination || { total: 0, page: 1, limit: 15, pages: 1 };
+  const loadError =
+    error && error !== dismissedError ? error.message || 'Unable to load campaigns' : '';
 
   const handleArchive = async () => {
     if (!archiveTarget) return;
@@ -65,7 +78,8 @@ export function CampaignsPage() {
       await axiosClient.delete(`/campaigns/${archiveTarget.id}`);
       showToast({ type: 'success', text: `Archived "${archiveTarget.name}".` });
       setArchiveTarget(null);
-      fetchCampaigns(pagination.page);
+      queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to archive campaign' });
     } finally {
@@ -100,7 +114,7 @@ export function CampaignsPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(error)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -124,7 +138,10 @@ export function CampaignsPage() {
             <select
               aria-label="Filter by status"
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5 capitalize"
             >
               <option value="">All statuses</option>
@@ -138,7 +155,10 @@ export function CampaignsPage() {
             <select
               aria-label="Filter by target company size"
               value={sizeFilter}
-              onChange={(e) => setSizeFilter(e.target.value)}
+              onChange={(e) => {
+                setSizeFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               <option value="">All company sizes</option>
@@ -268,7 +288,7 @@ export function CampaignsPage() {
           pagination={pagination}
           itemLabel="campaigns"
           loading={loading}
-          onPageChange={(nextPage) => fetchCampaigns(nextPage)}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
 
@@ -281,7 +301,8 @@ export function CampaignsPage() {
             type: 'success',
             text: isEdit ? `Updated "${saved.name}".` : `Created "${saved.name}".`,
           });
-          fetchCampaigns(pagination.page);
+          queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 

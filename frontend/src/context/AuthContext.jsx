@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import axiosClient from '../api/axiosClient';
+import { queryClient } from '../lib/queryClient';
 import { AuthContext } from './auth-context';
 
 export function AuthProvider({ children }) {
@@ -9,6 +10,7 @@ export function AuthProvider({ children }) {
 
   const clearSession = useCallback(() => {
     localStorage.removeItem('token');
+    queryClient.clear();
     setToken(null);
     setUser(null);
   }, []);

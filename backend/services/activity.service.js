@@ -4,6 +4,7 @@ const Contact = require('../models/Contact');
 const Campaign = require('../models/Campaign');
 const scoringService = require('./scoring.service');
 const campaignService = require('./campaign.service');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeActivity } = require('../utils/activitySerializer');
 const { parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -155,6 +156,8 @@ const trackActivity = async (payload = {}) => {
     await campaignService.evaluateCampaignProgress(created.campaign);
   }
 
+  emitCacheInvalidation(['activities', 'companies', 'campaigns', 'overview']);
+
   return {
     deduplicated: false,
     activity: sanitizeActivity(created),
@@ -181,6 +184,8 @@ const identifyVisitor = async ({ email, sessionId, anonymousVisitorId } = {}) =>
   });
 
   await scoringService.onSessionIdentified(matched.company._id);
+
+  emitCacheInvalidation(['activities', 'companies', 'campaigns', 'overview']);
 
   return {
     identified: true,

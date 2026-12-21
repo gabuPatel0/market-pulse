@@ -3,6 +3,7 @@ const Lead = require('../models/Lead');
 const Company = require('../models/Company');
 const Contact = require('../models/Contact');
 const leadService = require('./lead.service');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeNote } = require('../utils/noteSerializer');
 const { parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -101,6 +102,8 @@ const createNote = async (user, payload = {}) => {
     text,
   });
 
+  emitCacheInvalidation(['notes', 'leads', 'companies']);
+
   const populated = await populateNoteQuery(Note.findById(note._id)).lean();
   return sanitizeNote(populated);
 };
@@ -117,6 +120,7 @@ const deleteNote = async (noteId, user) => {
   }
 
   await Note.findByIdAndDelete(note._id);
+  emitCacheInvalidation(['notes', 'leads', 'companies']);
 };
 
 module.exports = { listNotes, createNote, deleteNote };

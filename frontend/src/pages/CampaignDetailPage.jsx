@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Check, Copy, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { CampaignFormModal } from '../components/CampaignFormModal';
 import { TargetAccountsModal } from '../components/TargetAccountsModal';
 import { CAMPAIGN_STATUS_BADGE } from '../utils/campaignMeta';
@@ -11,45 +13,46 @@ import { getIntentTier, SIZE_BADGE_CLASSES } from '../utils/companyMeta';
 import { STAGE_BADGE_CLASSES } from '../utils/leadMeta';
 import { formatCurrency } from '../utils/formatCurrency';
 
+const DEFAULT_STATS = { totalVisits: 0, brochureDownloads: 0, enquiriesCount: 0 };
+
 export function CampaignDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canManage = ['Admin', 'Marketing Manager'].includes(user?.role);
 
-  const [campaign, setCampaign] = useState(null);
-  const [targetedCompanies, setTargetedCompanies] = useState([]);
-  const [stats, setStats] = useState({ totalVisits: 0, brochureDownloads: 0, enquiriesCount: 0 });
-  const [leads, setLeads] = useState([]);
-  const [demoSiteUrl, setDemoSiteUrl] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
   const [copied, setCopied] = useState(false);
-
   const [editOpen, setEditOpen] = useState(false);
   const [accountsModalOpen, setAccountsModalOpen] = useState(false);
 
-  const fetchDetail = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const res = await axiosClient.get(`/campaigns/${id}`);
-      setCampaign(res.data.campaign);
-      setTargetedCompanies(res.data.targetedCompanies || []);
-      setStats(res.data.stats || { totalVisits: 0, brochureDownloads: 0, enquiriesCount: 0 });
-      setLeads(res.data.leads || []);
-      setDemoSiteUrl(res.data.demoSiteUrl || '');
-    } catch (err) {
-      setLoadError(err.message || 'Unable to load campaign');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const {
+    data,
+    isLoading: loading,
+    error,
+  } = useQuery({
+    queryKey: queryKeys.campaigns.detail(id),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get(`/campaigns/${id}`, { signal });
+      return {
+        campaign: res.data.campaign,
+        targetedCompanies: res.data.targetedCompanies || [],
+        stats: res.data.stats || DEFAULT_STATS,
+        leads: res.data.leads || [],
+        demoSiteUrl: res.data.demoSiteUrl || '',
+      };
+    },
+    enabled: Boolean(id),
+    staleTime: CACHE_TIMES.CATALOG_MS,
+  });
 
-  useEffect(() => {
-    fetchDetail();
-  }, [fetchDetail]);
+  const campaign = data?.campaign || null;
+  const targetedCompanies = data?.targetedCompanies || [];
+  const stats = data?.stats || DEFAULT_STATS;
+  const leads = data?.leads || [];
+  const demoSiteUrl = data?.demoSiteUrl || '';
+  const loadError = error?.message || '';
 
   const handleCopyUrl = async () => {
     if (!demoSiteUrl) return;
@@ -69,7 +72,15 @@ export function CampaignDetailPage() {
   const handleRemoveCompany = async (companyId) => {
     try {
       await axiosClient.delete(`/campaigns/${id}/accounts/${companyId}`);
-      setTargetedCompanies((prev) => prev.filter((c) => c.id !== companyId));
+      queryClient.setQueryData(queryKeys.campaigns.detail(id), (old) =>
+        old
+          ? {
+              ...old,
+              targetedCompanies: old.targetedCompanies.filter((c) => c.id !== companyId),
+            }
+          : old
+      );
+      queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
       showToast({ type: 'success', text: 'Removed company from target list.' });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to remove company' });
@@ -366,8 +377,17 @@ export function CampaignDetailPage() {
         initialCampaign={campaign}
         onClose={() => setEditOpen(false)}
         onSaved={(updated) => {
-          setCampaign(updated);
-          setDemoSiteUrl(updated.demoSiteUrl);
+          queryClient.setQueryData(queryKeys.campaigns.detail(id), (old) =>
+            old
+              ? {
+                  ...old,
+                  campaign: updated,
+                  demoSiteUrl: updated.demoSiteUrl ?? old.demoSiteUrl,
+                }
+              : old
+          );
+          queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
           showToast({ type: 'success', text: `Updated "${updated.name}".` });
         }}
       />
@@ -378,7 +398,10 @@ export function CampaignDetailPage() {
         targetedCompanies={targetedCompanies}
         onClose={() => setAccountsModalOpen(false)}
         onUpdated={(nextTargeted, msg) => {
-          setTargetedCompanies(nextTargeted);
+          queryClient.setQueryData(queryKeys.campaigns.detail(id), (old) =>
+            old ? { ...old, targetedCompanies: nextTargeted } : old
+          );
+          queryClient.invalidateQueries({ queryKey: queryKeys.campaigns.all });
           showToast({ type: 'success', text: msg });
         }}
         onError={(msg) => showToast({ type: 'error', text: msg })}

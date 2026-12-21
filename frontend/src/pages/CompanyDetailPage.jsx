@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Pencil, Plus, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { CompanyFormModal } from '../components/CompanyFormModal';
@@ -20,13 +22,9 @@ export function CompanyDetailPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canDeleteContact = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
 
-  const [company, setCompany] = useState(null);
-  const [contacts, setContacts] = useState([]);
-  const [leads, setLeads] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
   const [activeTab, setActiveTab] = useState('overview');
 
   const [editCompanyOpen, setEditCompanyOpen] = useState(false);
@@ -35,36 +33,48 @@ export function CompanyDetailPage() {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deletingContact, setDeletingContact] = useState(false);
 
-  const fetchDetail = useCallback(async () => {
-    setLoading(true);
-    setLoadError('');
-    try {
-      const [compRes, leadsRes] = await Promise.all([
-        axiosClient.get(`/companies/${id}`),
-        axiosClient.get('/leads', { params: { companyId: id, limit: 50 } }),
-      ]);
-      setCompany(compRes.data.company);
-      setContacts(compRes.data.contacts || []);
-      setLeads(leadsRes.data.leads || []);
-    } catch (err) {
-      setLoadError(err.message || 'Unable to load company');
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
+  const detailQuery = useQuery({
+    queryKey: queryKeys.companies.detail(id),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get(`/companies/${id}`, { signal });
+      return {
+        company: res.data.company,
+        contacts: res.data.contacts || [],
+      };
+    },
+    enabled: Boolean(id),
+    staleTime: CACHE_TIMES.CATALOG_MS,
+  });
 
-  useEffect(() => {
-    fetchDetail();
-  }, [fetchDetail]);
+  const companyLeadsParams = { companyId: id, limit: 50 };
+  const leadsQuery = useQuery({
+    queryKey: queryKeys.leads.list(companyLeadsParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/leads', { params: companyLeadsParams, signal });
+      return res.data.leads || [];
+    },
+    enabled: Boolean(id),
+    staleTime: CACHE_TIMES.CATALOG_MS,
+  });
+
+  const company = detailQuery.data?.company || null;
+  const contacts = detailQuery.data?.contacts || [];
+  const leads = leadsQuery.data || [];
+  const loadError = detailQuery.error?.message || '';
 
   const handleDeleteContact = async () => {
     if (!deleteTarget) return;
     setDeletingContact(true);
     try {
       await axiosClient.delete(`/contacts/${deleteTarget.id}`);
-      setContacts((prev) => prev.filter((c) => c.id !== deleteTarget.id));
+      queryClient.setQueryData(queryKeys.companies.detail(id), (prev) =>
+        prev ? { ...prev, contacts: prev.contacts.filter((c) => c.id !== deleteTarget.id) } : prev
+      );
       showToast({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
       setDeleteTarget(null);
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to delete contact' });
     } finally {
@@ -72,7 +82,7 @@ export function CompanyDetailPage() {
     }
   };
 
-  if (loading) {
+  if (detailQuery.isLoading) {
     return (
       <div className="space-y-4" aria-hidden="true">
         <div className="h-5 w-32 rounded bg-slate-200 animate-pulse" />
@@ -185,17 +195,25 @@ export function CompanyDetailPage() {
           openLeadsCount={openLeads.length}
           openValueFormatted={formatCurrency(openValue)}
           onRecalculated={(result) => {
-            setCompany((prev) => ({
-              ...prev,
-              intentScore: result.intentScore,
-              intentTier: result.tier,
-              scoreBreakdown: result.scoreBreakdown,
-              highIntentNotified: prev.highIntentNotified || result.highIntentTriggered,
-            }));
+            queryClient.setQueryData(queryKeys.companies.detail(id), (prev) => {
+              if (!prev?.company) return prev;
+              return {
+                ...prev,
+                company: {
+                  ...prev.company,
+                  intentScore: result.intentScore,
+                  intentTier: result.tier,
+                  scoreBreakdown: result.scoreBreakdown,
+                  highIntentNotified: prev.company.highIntentNotified || result.highIntentTriggered,
+                },
+              };
+            });
             showToast({
               type: 'success',
               text: `Intent score recalculated: ${result.intentScore}/100 (${result.tier}).`,
             });
+            queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+            queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
           }}
         />
       </div>
@@ -373,9 +391,12 @@ export function CompanyDetailPage() {
         initialCompany={company}
         onClose={() => setEditCompanyOpen(false)}
         onSaved={(updated) => {
-          setCompany(updated);
+          queryClient.setQueryData(queryKeys.companies.detail(id), (prev) =>
+            prev ? { ...prev, company: updated } : { company: updated, contacts: [] }
+          );
           showToast({ type: 'success', text: `Updated ${updated.name}.` });
-          fetchDetail();
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 
@@ -389,7 +410,9 @@ export function CompanyDetailPage() {
             type: 'success',
             text: isEdit ? `Updated ${saved.name}.` : `Added ${saved.name}.`,
           });
-          fetchDetail();
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies.detail(id) });
+          queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 

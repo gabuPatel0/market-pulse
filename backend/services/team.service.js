@@ -1,5 +1,6 @@
 const Team = require('../models/Team');
 const User = require('../models/User');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { formatRef } = require('../utils/refSerializer');
 
@@ -93,6 +94,7 @@ const createTeam = async ({ name, managerId, memberIds = [] }) => {
     { $set: { team: team._id } }
   );
 
+  emitCacheInvalidation(['teams', 'users']);
   return getTeamById(team._id);
 };
 
@@ -150,6 +152,7 @@ const updateTeam = async (teamId, { name, managerId, memberIds }) => {
     }
   }
 
+  emitCacheInvalidation(['teams', 'users']);
   return getTeamById(team._id);
 };
 
@@ -161,6 +164,7 @@ const deleteTeam = async (teamId) => {
 
   await Team.findByIdAndDelete(team._id);
   await User.updateMany({ team: team._id }, { $set: { team: null } });
+  emitCacheInvalidation(['teams', 'users']);
 };
 
 const assertNotTeamManager = async (userId) => {
@@ -172,6 +176,7 @@ const assertNotTeamManager = async (userId) => {
 
 const clearUserTeam = async (userId) => {
   await User.updateMany({ _id: { $in: [userId] } }, { $set: { team: null } });
+  emitCacheInvalidation(['teams', 'users']);
 };
 
 const getManagedTeamUserIds = async (managerId) => {

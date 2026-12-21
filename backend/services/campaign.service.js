@@ -4,6 +4,7 @@ const Company = require('../models/Company');
 const Activity = require('../models/Activity');
 const Lead = require('../models/Lead');
 const notificationService = require('./notification.service');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeLead } = require('../utils/leadSerializer');
 const { formatRef } = require('../utils/refSerializer');
@@ -161,6 +162,8 @@ const addCampaignAccounts = async (
     .populate('company', 'name size industry intentScore archived')
     .lean();
 
+  emitCacheInvalidation(['campaigns', 'overview'], { entityId: campaign._id });
+
   return {
     addedCount,
     targetedCompanies: formatTargetedCompanies(allAccounts),
@@ -219,6 +222,7 @@ const createCampaign = async (user, payload = {}) => {
     targetedCompaniesCount = linked.targetedCompanies.length;
   }
 
+  emitCacheInvalidation(['campaigns', 'overview'], { entityId: campaign._id });
   return serializeCampaign(campaign, { enquiriesCount: 0, targetedCompaniesCount });
 };
 
@@ -330,6 +334,7 @@ const updateCampaign = async (campaignId, payload = {}) => {
 
   await campaign.save();
   await evaluateCampaignProgress(campaign._id);
+  emitCacheInvalidation(['campaigns', 'overview'], { entityId: campaign._id });
   return getCampaignById(campaign._id).then((d) => d.campaign);
 };
 
@@ -340,6 +345,7 @@ const archiveCampaign = async (campaignId) => {
   }
   campaign.archived = true;
   await campaign.save();
+  emitCacheInvalidation(['campaigns', 'overview'], { entityId: campaign._id });
   return serializeCampaign(campaign);
 };
 
@@ -351,6 +357,7 @@ const removeCampaignAccount = async (campaignId, companyId) => {
   if (!deleted) {
     throw new AppError('Target company link not found in this campaign', 404);
   }
+  emitCacheInvalidation(['campaigns', 'overview'], { entityId: campaignId });
 };
 
 const evaluateCampaignProgress = async (campaignId) => {

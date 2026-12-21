@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Contact as ContactIcon, Pencil, Plus, Search, Trash2 } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
 import { ContactFormModal } from '../components/ContactFormModal';
@@ -9,63 +11,78 @@ import { ConfirmDialog } from '../components/ui/Modal';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
 
+const DEFAULT_PAGINATION = { total: 0, page: 1, limit: 15, pages: 1 };
+const COMPANY_LIST_PARAMS = { limit: 100, sortBy: 'name', order: 'asc' };
+
 export function ContactsPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const canDelete = ['Admin', 'Sales Manager', 'Sales Representative'].includes(user?.role);
 
-  const [contacts, setContacts] = useState([]);
-  const [companies, setCompanies] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 15, pages: 1 });
+  const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingContact, setEditingContact] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchContacts = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setLoadError('');
-      try {
-        const params = { page, limit: 15 };
-        if (search.trim()) params.search = search.trim();
-        const res = await axiosClient.get('/contacts', { params });
-        setContacts(res.data.contacts || []);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 15, pages: 1 });
-      } catch (err) {
-        setLoadError(err.message || 'Unable to load contacts');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [search]
-  );
-
-  const fetchCompaniesList = useCallback(async () => {
-    try {
-      const res = await axiosClient.get('/companies', {
-        params: { limit: 100, sortBy: 'name', order: 'asc' },
-      });
-      setCompanies(res.data.companies || []);
-    } catch {
-      // Non-blocking fallback.
-    }
-  }, []);
+  const prevDebouncedSearchRef = useRef('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      fetchContacts(1);
+      const nextSearch = search.trim();
+      if (prevDebouncedSearchRef.current !== nextSearch) {
+        prevDebouncedSearchRef.current = nextSearch;
+        setDebouncedSearch(nextSearch);
+        setPage(1);
+      }
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchContacts]);
+  }, [search]);
 
-  useEffect(() => {
-    fetchCompaniesList();
-  }, [fetchCompaniesList]);
+  const queryParams = useMemo(() => {
+    const params = { page, limit: 15 };
+    if (debouncedSearch) params.search = debouncedSearch;
+    return params;
+  }, [page, debouncedSearch]);
+
+  const {
+    data: contactsData,
+    isLoading,
+    isPlaceholderData,
+    error: queryError,
+  } = useQuery({
+    queryKey: queryKeys.contacts.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/contacts', { params: queryParams, signal });
+      return {
+        contacts: res.data.contacts || [],
+        pagination: res.data.pagination || DEFAULT_PAGINATION,
+      };
+    },
+    staleTime: CACHE_TIMES.CATALOG_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const { data: companies = [] } = useQuery({
+    queryKey: queryKeys.companies.list(COMPANY_LIST_PARAMS),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/companies', { params: COMPANY_LIST_PARAMS, signal });
+      return res.data.companies || [];
+    },
+    staleTime: CACHE_TIMES.CATALOG_MS,
+  });
+
+  const contacts = contactsData?.contacts || [];
+  const pagination = contactsData?.pagination || DEFAULT_PAGINATION;
+  const loadError =
+    queryError && queryError !== dismissedError
+      ? queryError.message || 'Unable to load contacts'
+      : '';
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
@@ -74,7 +91,9 @@ export function ContactsPage() {
       await axiosClient.delete(`/contacts/${deleteTarget.id}`);
       showToast({ type: 'success', text: `Deleted ${deleteTarget.name}.` });
       setDeleteTarget(null);
-      fetchContacts(pagination.page);
+      queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+      queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
     } catch (err) {
       showToast({ type: 'error', text: err.message || 'Unable to delete contact' });
     } finally {
@@ -106,7 +125,7 @@ export function ContactsPage() {
 
       <NoticeBanner
         notice={loadError ? { type: 'error', text: loadError } : null}
-        onDismiss={() => setLoadError('')}
+        onDismiss={() => setDismissedError(queryError)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -143,7 +162,7 @@ export function ContactsPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {loading ? (
+              {isLoading ? (
                 <TableSkeleton columns={['w-36', 'w-32', 'w-28', 'w-40', 'w-24', 'w-32']} />
               ) : contacts.length === 0 ? (
                 <tr>
@@ -162,7 +181,12 @@ export function ContactsPage() {
                     {search.trim() && (
                       <button
                         type="button"
-                        onClick={() => setSearch('')}
+                        onClick={() => {
+                          prevDebouncedSearchRef.current = '';
+                          setSearch('');
+                          setDebouncedSearch('');
+                          setPage(1);
+                        }}
                         className="mp-btn-secondary mt-3 text-xs px-3 py-1.5"
                       >
                         Clear search
@@ -229,8 +253,8 @@ export function ContactsPage() {
         <PaginationBar
           pagination={pagination}
           itemLabel="contacts"
-          loading={loading}
-          onPageChange={(nextPage) => fetchContacts(nextPage)}
+          loading={isLoading || isPlaceholderData}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
 
@@ -244,7 +268,9 @@ export function ContactsPage() {
             type: 'success',
             text: isEdit ? `Updated ${saved.name}.` : `Added ${saved.name}.`,
           });
-          fetchContacts(pagination.page);
+          queryClient.invalidateQueries({ queryKey: queryKeys.contacts.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.companies.all });
+          queryClient.invalidateQueries({ queryKey: queryKeys.overview.all });
         }}
       />
 

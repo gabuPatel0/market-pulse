@@ -4,6 +4,7 @@ const User = require('../models/User');
 const AppError = require('../utils/AppError');
 const { sanitizeUser } = require('../utils/userSerializer');
 const { traceSpan } = require('../utils/latencyLogger');
+const { emitCacheInvalidation } = require('../config/socket');
 
 const SALT_ROUNDS = 12;
 const EMAIL_REGEX = /^\S+@\S+\.\S+$/;
@@ -38,6 +39,7 @@ const register = async ({ name, email, password }) => {
     status: 'pending',
   });
 
+  emitCacheInvalidation(['users']);
   return sanitizeUser(user);
 };
 
@@ -109,6 +111,7 @@ const updateProfile = async (userId, payload = {}) => {
   user.name = trimmedName;
   await user.save();
 
+  emitCacheInvalidation(['users']);
   return sanitizeUser(user);
 };
 

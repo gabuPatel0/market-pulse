@@ -3,6 +3,7 @@ const Company = require('../models/Company');
 const Lead = require('../models/Lead');
 const User = require('../models/User');
 const teamService = require('./team.service');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { formatRef } = require('../utils/refSerializer');
 const { escapeRegex, parsePagination, buildPaginationMeta } = require('../utils/queryHelpers');
@@ -159,6 +160,8 @@ const createTask = async (user, payload = {}) => {
     status,
   });
 
+  emitCacheInvalidation(['tasks', 'overview'], { entityId: task._id });
+
   const populated = await populateTaskQuery(Task.findById(task._id)).lean();
   return sanitizeTask(populated);
 };
@@ -198,6 +201,7 @@ const updateTask = async (taskId, user, payload = {}) => {
   }
 
   await task.save();
+  emitCacheInvalidation(['tasks', 'overview'], { entityId: task._id });
   const populated = await populateTaskQuery(Task.findById(task._id)).lean();
   return sanitizeTask(populated);
 };
@@ -210,6 +214,7 @@ const deleteTask = async (taskId, user) => {
 
   await assertTaskPermission(task, user, { allowAssignee: false });
   await Task.findByIdAndDelete(task._id);
+  emitCacheInvalidation(['tasks', 'overview'], { entityId: task._id });
 };
 
 module.exports = { listTasks, createTask, updateTask, deleteTask };

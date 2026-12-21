@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
 import { useToast } from '../hooks/useToast';
+import { queryClient } from '../lib/queryClient';
+import { createInvalidationBatcher } from '../lib/cacheInvalidation';
 import { getEntityPath } from '../utils/notificationMeta';
 import { NotificationContext } from './notification-context';
 
@@ -18,6 +20,7 @@ export function NotificationProvider({ children }) {
   const navigate = useNavigate();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const hasConnectedOnceRef = useRef(false);
 
   const refreshNotifications = useCallback(async () => {
     if (!isAuthenticated) {
@@ -59,7 +62,12 @@ export function NotificationProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!isAuthenticated || !token) return undefined;
+    if (!isAuthenticated || !token) {
+      hasConnectedOnceRef.current = false;
+      return undefined;
+    }
+
+    const batcher = createInvalidationBatcher(queryClient, 150);
 
     const socket = io(SOCKET_URL, {
       auth: { token },
@@ -68,6 +76,14 @@ export function NotificationProvider({ children }) {
 
     socket.on('connect', () => {
       refreshNotifications();
+      if (hasConnectedOnceRef.current) {
+        queryClient.invalidateQueries({ refetchType: 'active' });
+      }
+      hasConnectedOnceRef.current = true;
+    });
+
+    socket.on('cache:invalidate', (payload) => {
+      batcher.schedule(payload?.resources);
     });
 
     socket.on('notification:new', (notif) => {
@@ -87,6 +103,7 @@ export function NotificationProvider({ children }) {
     });
 
     return () => {
+      batcher.cancel();
       socket.disconnect();
     };
   }, [isAuthenticated, token, refreshNotifications, showToast, markAsRead, navigate]);

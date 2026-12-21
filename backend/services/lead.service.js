@@ -8,6 +8,7 @@ const Campaign = require('../models/Campaign');
 const teamService = require('./team.service');
 const notificationService = require('./notification.service');
 const rules = require('../config/rules');
+const { emitCacheInvalidation } = require('../config/socket');
 const AppError = require('../utils/AppError');
 const { sanitizeLead } = require('../utils/leadSerializer');
 const { sanitizeNote } = require('../utils/noteSerializer');
@@ -268,6 +269,7 @@ const createLead = async (user, payload = {}) => {
   });
 
   await notificationService.onLeadAssigned(lead, user);
+  emitCacheInvalidation(['leads', 'companies', 'overview'], { entityId: lead._id });
 
   const populated = await populateLeadQuery(Lead.findById(lead._id)).lean();
   return sanitizeLead(populated);
@@ -364,6 +366,7 @@ const updateLead = async (leadId, user, payload = {}) => {
 
   if (reassigned) await notificationService.onLeadAssigned(lead, user);
   if (previousStage) await notificationService.onLeadStageChanged(lead, previousStage, user);
+  emitCacheInvalidation(['leads', 'companies', 'overview'], { entityId: lead._id });
 
   const populated = await populateLeadQuery(Lead.findById(lead._id)).lean();
   return sanitizeLead(populated);
@@ -379,6 +382,7 @@ const deleteLead = async (leadId, user) => {
 
   await Note.deleteMany({ lead: lead._id, company: null, contact: null });
   await Lead.findByIdAndDelete(lead._id);
+  emitCacheInvalidation(['leads', 'companies', 'overview'], { entityId: lead._id });
 };
 
 module.exports = {

@@ -1,48 +1,64 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Activity as ActivityIcon, RefreshCw } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { NoticeBanner } from '../components/ui/NoticeBanner';
 import { PaginationBar, TableSkeleton } from '../components/ui/TablePrimitives';
 import { ACTIVITY_META, ACTIVITY_TYPES } from '../utils/activityMeta';
 
 export function ActivitiesPage() {
-  const [activities, setActivities] = useState([]);
-  const [pagination, setPagination] = useState({ total: 0, page: 1, limit: 20, pages: 1 });
+  const [page, setPage] = useState(1);
   const [typeFilter, setTypeFilter] = useState('');
   const [identifiedOnly, setIdentifiedOnly] = useState(false);
   const [campaignTag, setCampaignTag] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-
-  const fetchFeed = useCallback(
-    async (page = 1) => {
-      setLoading(true);
-      setError('');
-      try {
-        const params = { page, limit: 20 };
-        if (typeFilter) params.type = typeFilter;
-        if (identifiedOnly) params.identifiedOnly = 'true';
-        if (campaignTag.trim()) params.campaignTag = campaignTag.trim();
-
-        const res = await axiosClient.get('/activities', { params });
-        setActivities(res.data.activities || []);
-        setPagination(res.data.pagination || { total: 0, page: 1, limit: 20, pages: 1 });
-      } catch (err) {
-        setError(err.message || 'Unable to load activity feed');
-      } finally {
-        setLoading(false);
-      }
-    },
-    [typeFilter, identifiedOnly, campaignTag]
-  );
+  const [debouncedCampaignTag, setDebouncedCampaignTag] = useState('');
+  const [dismissedError, setDismissedError] = useState(null);
 
   useEffect(() => {
+    if (campaignTag === debouncedCampaignTag) return undefined;
     const timer = setTimeout(() => {
-      fetchFeed(1);
+      setDebouncedCampaignTag(campaignTag);
+      setPage(1);
     }, 200);
     return () => clearTimeout(timer);
-  }, [fetchFeed]);
+  }, [campaignTag, debouncedCampaignTag]);
+
+  const queryParams = useMemo(() => {
+    const params = { page, limit: 20 };
+    if (typeFilter) params.type = typeFilter;
+    if (identifiedOnly) params.identifiedOnly = 'true';
+    const trimmed = debouncedCampaignTag.trim();
+    if (trimmed) params.campaignTag = trimmed;
+    return params;
+  }, [page, typeFilter, identifiedOnly, debouncedCampaignTag]);
+
+  const {
+    data,
+    isLoading: loading,
+    isFetching,
+    error: queryError,
+    refetch,
+  } = useQuery({
+    queryKey: queryKeys.activities.list(queryParams),
+    queryFn: async ({ signal }) => {
+      const res = await axiosClient.get('/activities', { params: queryParams, signal });
+      return {
+        activities: res.data.activities || [],
+        pagination: res.data.pagination || { total: 0, page: 1, limit: 20, pages: 1 },
+      };
+    },
+    staleTime: CACHE_TIMES.DYNAMIC_MS,
+    placeholderData: keepPreviousData,
+  });
+
+  const activities = data?.activities || [];
+  const pagination = data?.pagination || { total: 0, page: 1, limit: 20, pages: 1 };
+  const error =
+    queryError && queryError !== dismissedError
+      ? queryError.message || 'Unable to load activity feed'
+      : '';
 
   return (
     <div className="space-y-5">
@@ -59,17 +75,17 @@ export function ActivitiesPage() {
 
         <button
           type="button"
-          onClick={() => fetchFeed(pagination.page)}
+          onClick={() => refetch()}
           className="mp-btn-secondary self-start sm:self-auto"
         >
-          <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw className={`h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Refresh feed</span>
         </button>
       </div>
 
       <NoticeBanner
         notice={error ? { type: 'error', text: error } : null}
-        onDismiss={() => setError('')}
+        onDismiss={() => setDismissedError(queryError)}
       />
 
       <div className="mp-panel overflow-hidden">
@@ -78,7 +94,10 @@ export function ActivitiesPage() {
             <select
               aria-label="Filter by event type"
               value={typeFilter}
-              onChange={(e) => setTypeFilter(e.target.value)}
+              onChange={(e) => {
+                setTypeFilter(e.target.value);
+                setPage(1);
+              }}
               className="mp-select py-1.5"
             >
               <option value="">All event types</option>
@@ -103,7 +122,10 @@ export function ActivitiesPage() {
             <input
               type="checkbox"
               checked={identifiedOnly}
-              onChange={(e) => setIdentifiedOnly(e.target.checked)}
+              onChange={(e) => {
+                setIdentifiedOnly(e.target.checked);
+                setPage(1);
+              }}
               className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
             />
             <span>Identified companies only</span>
@@ -206,7 +228,7 @@ export function ActivitiesPage() {
           pagination={pagination}
           itemLabel="events"
           loading={loading}
-          onPageChange={(nextPage) => fetchFeed(nextPage)}
+          onPageChange={(nextPage) => setPage(nextPage)}
         />
       </div>
     </div>

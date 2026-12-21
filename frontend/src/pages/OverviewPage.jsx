@@ -1,87 +1,94 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { AlertCircle, ArrowRight, CheckCircle2, Clock, Flame, Megaphone } from 'lucide-react';
 import axiosClient from '../api/axiosClient';
 import { useAuth } from '../hooks/useAuth';
+import { CACHE_TIMES, queryKeys } from '../lib/queryClient';
 import { formatCurrency } from '../utils/formatCurrency';
 import { getIntentTier } from '../utils/companyMeta';
 import { STAGE_BADGE_CLASSES } from '../utils/leadMeta';
 import { OverviewCharts } from '../components/OverviewCharts';
 
+const DEFAULT_HEALTH = { state: 'loading', db: '', message: '' };
+const DEFAULT_INTENT_SUMMARY = {
+  total: 0,
+  tiers: { High: 0, Medium: 0, Low: 0 },
+  scoreBuckets: [],
+};
+
 export function OverviewPage() {
   const { user } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [health, setHealth] = useState({ state: 'loading', db: '', message: '' });
-  const [highIntentAccounts, setHighIntentAccounts] = useState([]);
-  const [highIntentTotal, setHighIntentTotal] = useState(0);
-  const [intentSummary, setIntentSummary] = useState({
-    total: 0,
-    tiers: { High: 0, Medium: 0, Low: 0 },
-    scoreBuckets: [],
+
+  const { data, isLoading: loading } = useQuery({
+    queryKey: queryKeys.overview.all,
+    staleTime: CACHE_TIMES.DYNAMIC_MS,
+    queryFn: async ({ signal }) => {
+      const [healthRes, coRes, leadsRes, tasksRes, campRes] = await Promise.allSettled([
+        axiosClient.get('/health', { signal }),
+        axiosClient.get('/companies', {
+          params: { minIntentScore: 70, limit: 5, sortBy: 'intentScore', order: 'desc' },
+          signal,
+        }),
+        axiosClient.get('/leads', {
+          params: { limit: 5, sortBy: 'createdAt', order: 'desc' },
+          signal,
+        }),
+        axiosClient.get('/tasks', { params: { overdue: 'true', limit: 5 }, signal }),
+        axiosClient.get('/campaigns', { params: { status: 'active', limit: 3 }, signal }),
+      ]);
+
+      if (signal?.aborted) {
+        throw signal.reason || new DOMException('Aborted', 'AbortError');
+      }
+
+      const health =
+        healthRes.status === 'fulfilled'
+          ? {
+              state: 'ok',
+              db: healthRes.value?.data?.db || 'connected',
+              message: healthRes.value?.message || 'Service operational',
+            }
+          : {
+              state: 'error',
+              db: 'disconnected',
+              message: healthRes.reason?.message || 'Unable to reach backend',
+            };
+
+      return {
+        health,
+        highIntentAccounts: coRes.status === 'fulfilled' ? coRes.value?.data?.companies || [] : [],
+        highIntentTotal:
+          coRes.status === 'fulfilled' ? coRes.value?.data?.pagination?.total || 0 : 0,
+        intentSummary:
+          coRes.status === 'fulfilled' && coRes.value?.data?.intentSummary
+            ? coRes.value.data.intentSummary
+            : DEFAULT_INTENT_SUMMARY,
+        openPipelineValue:
+          leadsRes.status === 'fulfilled' ? leadsRes.value?.data?.openPipelineValue || 0 : 0,
+        stageSummary:
+          leadsRes.status === 'fulfilled' ? leadsRes.value?.data?.stageSummary || [] : [],
+        recentLeads: leadsRes.status === 'fulfilled' ? leadsRes.value?.data?.leads || [] : [],
+        overdueTasks: tasksRes.status === 'fulfilled' ? tasksRes.value?.data?.tasks || [] : [],
+        overdueTotal:
+          tasksRes.status === 'fulfilled' ? tasksRes.value?.data?.pagination?.total || 0 : 0,
+        activeCampaigns: campRes.status === 'fulfilled' ? campRes.value?.data?.campaigns || [] : [],
+        activeCampaignsTotal:
+          campRes.status === 'fulfilled' ? campRes.value?.data?.pagination?.total || 0 : 0,
+      };
+    },
   });
-  const [openPipelineValue, setOpenPipelineValue] = useState(0);
-  const [stageSummary, setStageSummary] = useState([]);
-  const [recentLeads, setRecentLeads] = useState([]);
-  const [overdueTasks, setOverdueTasks] = useState([]);
-  const [overdueTotal, setOverdueTotal] = useState(0);
-  const [activeCampaigns, setActiveCampaigns] = useState([]);
-  const [activeCampaignsTotal, setActiveCampaignsTotal] = useState(0);
 
-  useEffect(() => {
-    let active = true;
-    Promise.allSettled([
-      axiosClient.get('/health'),
-      axiosClient.get('/companies', {
-        params: { minIntentScore: 70, limit: 5, sortBy: 'intentScore', order: 'desc' },
-      }),
-      axiosClient.get('/leads', { params: { limit: 5, sortBy: 'createdAt', order: 'desc' } }),
-      axiosClient.get('/tasks', { params: { overdue: 'true', limit: 5 } }),
-      axiosClient.get('/campaigns', { params: { status: 'active', limit: 3 } }),
-    ]).then(([healthRes, coRes, leadsRes, tasksRes, campRes]) => {
-      if (!active) return;
-
-      if (healthRes.status === 'fulfilled') {
-        setHealth({
-          state: 'ok',
-          db: healthRes.value?.data?.db || 'connected',
-          message: healthRes.value?.message || 'Service operational',
-        });
-      } else {
-        setHealth({
-          state: 'error',
-          db: 'disconnected',
-          message: healthRes.reason?.message || 'Unable to reach backend',
-        });
-      }
-
-      if (coRes.status === 'fulfilled') {
-        setHighIntentAccounts(coRes.value?.data?.companies || []);
-        setHighIntentTotal(coRes.value?.data?.pagination?.total || 0);
-        if (coRes.value?.data?.intentSummary) {
-          setIntentSummary(coRes.value.data.intentSummary);
-        }
-      }
-      if (leadsRes.status === 'fulfilled') {
-        setOpenPipelineValue(leadsRes.value?.data?.openPipelineValue || 0);
-        setStageSummary(leadsRes.value?.data?.stageSummary || []);
-        setRecentLeads(leadsRes.value?.data?.leads || []);
-      }
-      if (tasksRes.status === 'fulfilled') {
-        setOverdueTasks(tasksRes.value?.data?.tasks || []);
-        setOverdueTotal(tasksRes.value?.data?.pagination?.total || 0);
-      }
-      if (campRes.status === 'fulfilled') {
-        setActiveCampaigns(campRes.value?.data?.campaigns || []);
-        setActiveCampaignsTotal(campRes.value?.data?.pagination?.total || 0);
-      }
-
-      setLoading(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, []);
+  const health = data?.health || DEFAULT_HEALTH;
+  const highIntentAccounts = data?.highIntentAccounts || [];
+  const highIntentTotal = data?.highIntentTotal || 0;
+  const intentSummary = data?.intentSummary || DEFAULT_INTENT_SUMMARY;
+  const openPipelineValue = data?.openPipelineValue || 0;
+  const stageSummary = data?.stageSummary || [];
+  const recentLeads = data?.recentLeads || [];
+  const overdueTasks = data?.overdueTasks || [];
+  const overdueTotal = data?.overdueTotal || 0;
+  const activeCampaigns = data?.activeCampaigns || [];
+  const activeCampaignsTotal = data?.activeCampaignsTotal || 0;
 
   return (
     <div className="space-y-6 mp-overview-animated">

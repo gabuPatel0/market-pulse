@@ -805,10 +805,32 @@ Protected. Marks all unread notifications for current user as `isRead: true`.
 
 ---
 
-#### Socket.IO Contract & Triggers (`AD-19`)
-- **Handshake Auth**: Client passes JWT via `auth: { token }`. Server verifies JWT, confirms active user, and joins room `user:<userId>`. Unauthenticated or inactive connections are rejected.
-- **Server-to-Client Event**: `notification:new` emits the saved serialized `Notification` document.
-- **Triggers (Persisted + Socket.IO)**:
+#### Socket.IO Contract & Triggers (`AD-19`, `AD-27`)
+- **Handshake Auth**: Client passes JWT via `auth: { token }`. Server verifies JWT, confirms active user, and joins rooms `user:<userId>` and `authenticated`. Unauthenticated or inactive connections are rejected.
+- **Server-to-Client Event (`notification:new`)**: Emits the saved serialized `Notification` document to `user:<userId>`.
+- **Server-to-Client Event (`cache:invalidate`)**: Broadcast to `authenticated` (or targeted `user:<userId>` rooms when `userIds` is specified) after successful backend writes. Contains zero PII or entity fields:
+```json
+{
+  "resources": ["leads", "companies", "overview"],
+  "entityId": "65f1a2b3c4d5e6f7a8b9c0d1",
+  "timestamp": "2026-12-21T05:45:00.000Z"
+}
+```
+  - `entityId` is optional and omitted when not scoped to a single entity.
+  - **Valid `resources`**: `"leads"`, `"companies"`, `"contacts"`, `"campaigns"`, `"tasks"`, `"activities"`, `"teams"`, `"users"`, `"notes"`, `"overview"`.
+  - **Mutation-to-resource invalidation map** (notifications stay dedicated to `notification:new` and never emit `cache:invalidate`):
+    - Companies (`create`, `update`, `archive`): `["companies", "overview"]` + `entityId`
+    - Intent scoring (score persisted): `["companies", "overview"]` + `entityId`
+    - Activities (non-deduplicated `track`, matched `identify`): `["activities", "companies", "campaigns", "overview"]`
+    - Contacts (`create`, `update`, `delete`): `["contacts", "companies"]` + `entityId`
+    - Leads (`create`, `update`, `delete`): `["leads", "companies", "overview"]` + `entityId`
+    - Notes (`create`, `delete`): `["notes", "leads", "companies"]`
+    - Tasks (`create`, `update`, `delete`): `["tasks", "overview"]` + `entityId`
+    - Campaigns (`create`, `update`, `archive`, `addTargets`, `removeTarget`): `["campaigns", "overview"]` + `entityId`
+    - Teams (`create`, `update`, `delete`, member/manager clear): `["teams", "users"]`
+    - Users (`approve` / role / status updates): `["users", "teams"]`
+    - Auth (`register`, `updateMe`): `["users"]`
+- **Notification Triggers (Persisted + Socket.IO)**:
   1. `high_intent`: Company `intentScore` first reaches `>= 70` -> notifies company's active lead owner(s) and their `Sales Manager`(s) (falls back to active `Admin`s if unassigned).
   2. `lead_assigned`: Lead created or reassigned to another user -> notifies `lead.assignedTo`.
   3. `lead_status_changed`: Lead `stage` changes -> notifies `lead.assignedTo` (if changed by someone else), and if changed by a `Sales Representative`, also notifies their team's `Sales Manager`.
