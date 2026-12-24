@@ -1,6 +1,6 @@
 # MarketPulse: Architecture
 
-Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-27`).
+Technical design decisions. [readme.md](readme.md) covers setup, features, and running the stack; this document records architectural structure and resolved decisions (`AD-1` through `AD-28`).
 
 ## 1. High-Level Architecture
 Three-layer MERN application:
@@ -143,6 +143,16 @@ Server state uses TanStack Query as an in-memory SWR cache on the frontend paire
 - **Socket.IO `cache:invalidate` protocol:** Authenticated sockets join the shared `authenticated` room alongside `user:<userId>`. After successful DB writes, backend services call `emitCacheInvalidation(resources, { entityId, userIds })` emitting `{ resources, entityId?, timestamp }` with zero PII or entity fields. The frontend batches incoming invalidations with a `150 ms` debounce (`frontend/src/lib/cacheInvalidation.js`).
 - **Optimistic Kanban updates:** `LeadsPage.jsx` applies optimistic in-place drag/stage updates backed by a per-lead FIFO mutation queue with isolated rollback on failure.
 - **Verification:** `backend/tests/cacheInvalidation.test.js` (Socket.IO auth, room targeting, deduplication, zero-PII contract, service emissions) and `frontend/src/lib/cache.test.js`.
+
+### AD-28: Collaborative Git workflow & conflict prevention
+MarketPulse is maintained by two developers who are new to Git, so repository workflow is structured to keep changes isolated, readable, and safe before reaching `main`.
+
+- **Sync-first rule:** Before starting any task, pull the latest `origin/main` (`git pull --rebase origin main` on a clean working tree) so work never diverges silently from teammate commits.
+- **Branch isolation & clean commits:** Perform non-trivial work on short-lived descriptive branches (`feat/...`, `fix/...`), merge cleanly into `main`, and keep `main` deploy-ready (Render + Cloudflare Pages auto-build from `main`). Destructive history rewrites (`git push --force`, `git reset --hard`) on `main` are prohibited.
+- **Module & chokepoint ownership:** Partition concurrent tasks by app (`backend/`, `frontend/`, `demo-site/`) or feature module. Shared chokepoints (`frontend/src/App.jsx`, `frontend/src/index.css`, `backend/config/rules.js`, `backend/app.js`, `docs/api-contract.md`, `package*.json`) should only be modified sequentially after syncing.
+- **Noise-free diffs:** Run Prettier (`npm run format`) and ESLint (`npm run lint`) in modified apps before committing, and never stage secrets (`.env`), build artifacts (`dist/`), or scratch folders (`temp/`).
+- **Mandatory pre-push gate:** Every sync or merge into `main` must pass `backend/` lint + Jest tests, `frontend/` lint + Vite build, and `demo-site/` lint + Vite build.
+- **Agent responsibility:** AI coding agents working from `AGENTS.md` proactively handle branch hygiene, safe syncs, formatting, conflict checks, and verification, and explain any manual Git steps in plain language.
 
 ## 6. Resolved Design Items
 All open items from initial planning are resolved:
